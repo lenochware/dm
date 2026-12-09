@@ -1,0 +1,81 @@
+{
+  "name": "Hlubinné jeskyně",
+  "intro": "Hlubinné jeskyně. Ze stropu kape voda a ve tmě cosi doutná.",
+  "wallTex": "wall_cave",
+  "floorTex": "floor_cave",
+  "ceilTex": "ceiling",
+  "ambient": 0.05,
+  "map": [
+    "########################",
+    "########################",
+    "###.........T##........#",
+    "###..........##........#",
+    "#.F...#......##........#",
+    "###......#...##...#....#",
+    "###..........##........#",
+    "###..........##........#",
+    "########.######........#",
+    "#T....##.###########.###",
+    "#.....D..###########.###",
+    "#.....##.###########.###",
+    "########.###########D###",
+    "#######...#.########.###",
+    "######......########.###",
+    "######......#####......#",
+    "######.................#",
+    "######......#####......#",
+    "######.....######.....<#",
+    "########################"
+  ],
+  "doors": [
+    { "id": "dR", "x": 6, "y": 10, "type": "rune" },
+    { "id": "dI", "x": 20, "y": 12, "type": "iron" }
+  ],
+  "decor": [
+    { "x": 20, "y": 13, "dir": 1, "type": "keyhole", "key": "key_iron", "actions": [ { "do": "open", "target": "dI" } ] },
+    { "x": 20, "y": 9, "dir": 1, "type": "button", "actions": [ { "do": "toggle", "target": "dI" } ] },
+    { "x": 15, "y": 7, "dir": 3, "type": "lever",
+      "onDown": [ { "do": "open", "target": "dR" }, { "do": "msg", "text": "Někde v dálce zarachotil kámen." } ],
+      "onUp": [ { "do": "close", "target": "dR" } ] },
+    { "x": 22, "y": 3, "dir": 1, "type": "fountain" },
+    { "x": 7, "y": 10, "dir": 0, "type": "plaque", "text": "Zde bdí strážce krystalu. Jeho kůže je z žuly, jeho srdce z hvězd." },
+    { "x": 18, "y": 15, "dir": 0, "type": "sconce" },
+    { "x": 3, "y": 2, "dir": 3, "type": "crack", "text": "Ve zdi je trhlina a za ní tma. Kámen tu zní dutě." },
+    { "x": 3, "y": 4, "dir": 3, "type": "plaque", "text": "Ne každá zeď je zeď." }
+  ],
+  "teleports": [
+    { "id": "tJ", "x": 12, "y": 2, "to": { "x": 16, "y": 3, "dir": 1, "msg": "Svět se zatočil a ocitli jste se jinde." } },
+    { "id": "tL", "x": 1, "y": 9, "to": { "level": 0, "x": 3, "y": 2, "dir": 0 } }
+  ],
+  "stairs": [ { "x": 22, "y": 18, "to": { "level": 0, "x": 21, "y": 18, "dir": 3 } } ],
+  "zones": [
+    { "x": 8, "y": 9, "text": "Chodba se zužuje. Na zdech jsou škrábance od kopí." },
+    { "x": 16, "y": 3, "text": "Vzduch se tu tetelí horkem." },
+    { "x": 5, "y": 10, "text": "Uprostřed sluje stojí kamenný obr. Jeho praskliny modře září." }
+  ],
+  "items": [
+    { "x": 4, "y": 6, "t": "mushroom" },
+    { "x": 11, "y": 6, "t": "mushroom" },
+    { "x": 9, "y": 17, "t": "mushroom" },
+    { "x": 16, "y": 8, "t": "potion_heal" },
+    { "x": 13, "y": 16, "t": "arrow", "extra": { "count": 6 } },
+    { "x": 19, "y": 16, "t": "meat" },
+    { "x": 22, "y": 8, "t": "runestaff" },
+    { "x": 1, "y": 4, "t": "amulet" },
+    { "x": 1, "y": 4, "t": "potion_heal" },
+    { "x": 4, "y": 3, "t": "scroll", "extra": { "text": "Ohořelý list:\n• Hal + El – Lektvar mysli (prázdná lahvička v ruce)\n• Kru + El – Lektvar výdrže\nObr z žuly se nebojí. Oheň ho jen hřeje, blesk mu rozbíjí kůži.", "learns": [ "HalEl", "KruEl" ] } },
+    { "x": 7, "y": 14, "t": "flask" },
+    { "x": 17, "y": 17, "t": "torch" },
+    { "x": 21, "y": 2, "t": "bread" }
+  ],
+  "monsters": [
+    { "x": 5, "y": 5, "t": "spore" },
+    { "x": 10, "y": 3, "t": "spore" },
+    { "x": 14, "y": 16, "t": "rat" },
+    { "x": 7, "y": 17, "t": "rat" },
+    { "x": 19, "y": 4, "t": "wisp" },
+    { "x": 21, "y": 7, "t": "wisp" },
+    { "x": 8, "y": 11, "t": "warden", "guard": true },
+    { "x": 3, "y": 10, "t": "golem", "guard": true, "drops": [ "crystal" ] }
+  ]
+}

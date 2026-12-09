@@ -1,0 +1,93 @@
+{
+  "name": "Sklepení Šedé věže",
+  "intro": "Sklepení Šedé věže. Hvězdný krystal, který kdysi chránil věž, odnesla tma do hlubin. Najděte ho a vraťte na oltář.",
+  "wallTex": "wall",
+  "floorTex": "floor",
+  "ceilTex": "ceiling",
+  "ambient": 0.07,
+  "start": { "x": 3, "y": 3, "dir": 1 },
+  "map": [
+    "########################",
+    "#.....#####......##....#",
+    "#.....D..........##....#",
+    "#.....#####......##.##.#",
+    "#.....#####......##....#",
+    "##############D####....#",
+    "##############.####....#",
+    "##############.####.#..#",
+    "###########.......#....#",
+    "###########.P.....D....#",
+    "###########.......#....#",
+    "#############.##########",
+    "#....########.##########",
+    "#....###.........#######",
+    "#................D.....#",
+    "#....###.O.......#.....#",
+    "#....#############.....#",
+    "##S###############.....#",
+    "#...##############....>#",
+    "########################"
+  ],
+  "doors": [
+    { "id": "dA", "x": 6, "y": 2, "type": "wood", "button": true },
+    { "id": "gB", "x": 14, "y": 5, "type": "iron" },
+    { "id": "dC", "x": 18, "y": 9, "type": "wood" },
+    { "id": "dK", "x": 17, "y": 14, "type": "wood" }
+  ],
+  "decor": [
+    { "x": 3, "y": 1, "dir": 0, "type": "altar", "text": "Oltář svítání. V jeho středu zeje prázdná prohlubeň ve tvaru krystalu.",
+      "actions": [ { "do": "msg", "text": "Krystal zapadl do oltáře a věží projelo hvězdné světlo!" }, { "do": "win" } ] },
+    { "x": 1, "y": 2, "dir": 3, "type": "plaque", "text": "Kdo sestoupí, ať nese světlo. Kdo se vrátí, ať nese hvězdu." },
+    { "x": 5, "y": 3, "dir": 1, "type": "sconce" },
+    { "x": 11, "y": 4, "dir": 3, "type": "shrine", "uses": 2 },
+    { "x": 16, "y": 3, "dir": 1, "type": "lever", "actions": [ { "do": "toggle", "target": "gB" } ] },
+    { "x": 15, "y": 1, "dir": 0, "type": "alcove", "items": [ "gem", "potion_heal" ] },
+    { "x": 17, "y": 8, "dir": 0, "type": "sconce" },
+    { "x": 22, "y": 4, "dir": 1, "type": "fountain" },
+    { "x": 1, "y": 14, "dir": 3, "type": "alcove", "want": "gem",
+      "actions": [ { "do": "open", "target": "sF" }, { "do": "msg", "text": "Kámen v jižní stěně se se skřípotem odsunul." } ] },
+    { "x": 4, "y": 12, "dir": 0, "type": "plaque", "text": "Modré oko vidí, co kámen skrývá." },
+    { "x": 16, "y": 13, "dir": 1, "type": "keyhole", "key": "key_bronze",
+      "actions": [ { "do": "open", "target": "dK" } ] },
+    { "x": 12, "y": 8, "dir": 0, "type": "plaque", "text": "Brána naslouchá tíze. Odejdeš-li, zapomene." }
+  ],
+  "plates": [
+    { "id": "pC", "x": 12, "y": 9, "by": "any",
+      "onEnter": [ { "do": "open", "target": "dC" } ],
+      "onLeave": [ { "do": "close", "target": "dC" } ] }
+  ],
+  "pits": [ { "id": "pit1", "x": 9, "y": 15, "open": true } ],
+  "secrets": [ { "id": "sF", "x": 2, "y": 17 } ],
+  "stairs": [ { "x": 22, "y": 18, "to": { "level": 1, "x": 21, "y": 17, "dir": 3 } } ],
+  "zones": [
+    { "x": 14, "y": 6, "text": "Ze tmy pod mříží táhne vlhký chlad." },
+    { "x": 13, "y": 12, "text": "Slyšíte škrábání drápů po kameni." },
+    { "x": 18, "y": 14, "text": "Vzduch tu voní starými kostmi." },
+    { "x": 2, "y": 18, "text": "Skrytá komora. Na zemi leží výbava dávného strážce." }
+  ],
+  "items": [
+    { "x": 2, "y": 4, "t": "apple" },
+    { "x": 15, "y": 3, "t": "rock" },
+    { "x": 16, "y": 10, "t": "rock" },
+    { "x": 11, "y": 10, "t": "rock" },
+    { "x": 22, "y": 1, "t": "key_bronze" },
+    { "x": 19, "y": 10, "t": "bread" },
+    { "x": 21, "y": 9, "t": "dagger" },
+    { "x": 12, "y": 15, "t": "mushroom" },
+    { "x": 15, "y": 13, "t": "arrow", "extra": { "count": 5 } },
+    { "x": 1, "y": 18, "t": "mail" },
+    { "x": 2, "y": 18, "t": "helm" },
+    { "x": 3, "y": 18, "t": "potion_mana" },
+    { "x": 3, "y": 18, "t": "scroll", "extra": { "text": "Zápisky strážce věže:\n• Hal + Ar – Blesk, který projde i zbrojí\n• Noc + Ut – Závoj strachu\n• Sev + Ut – Hojivá vlna pro celou družinu", "learns": [ "HalAr", "NocUt", "SevUt" ] } },
+    { "x": 20, "y": 16, "t": "meat" },
+    { "x": 21, "y": 15, "t": "greaves" }
+  ],
+  "monsters": [
+    { "x": 13, "y": 2, "t": "rat" },
+    { "x": 10, "y": 14, "t": "rat" },
+    { "x": 15, "y": 14, "t": "rat" },
+    { "x": 20, "y": 8, "t": "slug" },
+    { "x": 16, "y": 9, "t": "slug" },
+    { "x": 20, "y": 17, "t": "warden", "guard": true, "drops": [ "key_iron" ] }
+  ]
+}

@@ -1,0 +1,235 @@
+// Mechanismy: dveře, páky, tlačítka, desky, jámy, teleporty, výklenky, zámky
+import { G, L, msg } from './state.js';
+import { key, rand } from './util.js';
+import { makeItem, ITEMS, itemName } from './items.js';
+import { createMonster } from './monsters.js';
+import { monsterAt, floorItems, addFloorItem } from './map.js';
+import { alive, damageMember, reviveMember } from './party.js';
+import { sfx } from './audio.js';
+
+export function setDoor(door, target) {
+  if (door.target === target) return;
+  door.target = target;
+  sfx('door');
+}
+
+function findObj(lv, id) {
+  const ref = lv.ids[id];
+  if (!ref) { console.warn('Neznámý cíl', id); return null; }
+  return ref;
+}
+
+export function runActions(lv, actions) {
+  for (const a of actions || []) {
+    switch (a.do) {
+      case 'open': case 'close': case 'toggle': {
+        const ref = findObj(lv, a.target);
+        if (!ref) break;
+        if (ref.kind === 'door') {
+          const d = lv.doors[ref.k];
+          setDoor(d, a.do === 'open' ? 1 : a.do === 'close' ? 0 : (d.target ? 0 : 1));
+        } else if (ref.kind === 'pit') {
+          const p = lv.pits[ref.k];
+          p.open = a.do === 'open' ? true : a.do === 'close' ? false : !p.open;
+          sfx('thud');
+          if (p.open) checkPartyCell(true);
+        } else if (ref.kind === 'secret') {
+          const s = lv.secrets[ref.k];
+          const open = a.do === 'open' ? true : a.do === 'close' ? false : lv.grid[s.y][s.x] === 'S';
+          lv.grid[s.y][s.x] = open ? '.' : 'S';
+          sfx('rumble');
+        } else if (ref.kind === 'tele') {
+          const t = lv.teleports[ref.k];
+          t.active = a.do === 'open' ? true : a.do === 'close' ? false : !t.active;
+        } else if (ref.kind === 'decor') {
+          const d = lv.decor[ref.k];
+          d.state = a.do === 'open' ? true : a.do === 'close' ? false : !d.state;
+        }
+        break;
+      }
+      case 'msg': msg(a.text, a.cls || 'story'); break;
+      case 'spawn':
+        if (!monsterAt(lv, a.x, a.y) && !(G.party.x === a.x && G.party.y === a.y)) {
+          lv.monsters.push(createMonster(a.t, a.x, a.y, a));
+        }
+        break;
+      case 'item': addFloorItem(lv, a.x, a.y, makeItem(a.t, a.extra || {})); break;
+      case 'win': G.won = true; break;
+      case 'sound': sfx(a.s); break;
+    }
+  }
+  G.dirty = true;
+}
+
+// Tlakové desky – stav se přepočítá po každém pohybu
+export function refreshPlates(lv) {
+  for (const [k, p] of Object.entries(lv.plates)) {
+    const [x, y] = k.split(',').map(Number);
+    const party = G.li === lv.index && G.party.x === x && G.party.y === y;
+    const mon = !!monsterAt(lv, x, y);
+    const items = floorItems(lv, x, y).length > 0;
+    let pressed = false;
+    if (p.by === 'party') pressed = party;
+    else if (p.by === 'items') pressed = items;
+    else pressed = party || mon || items;
+    if (pressed !== p.pressed) {
+      p.pressed = pressed;
+      if (p.once && p.fired) continue;
+      if (pressed) { sfx('click'); runActions(lv, p.onEnter); if (p.once) p.fired = true; }
+      else runActions(lv, p.onLeave);
+    }
+  }
+}
+
+export function itemLanded(lv) { refreshPlates(lv); }
+export function monsterMoved(lv) { refreshPlates(lv); }
+
+// animace dveří a jejich zavírání na někoho
+export function updateDoors() {
+  const lv = L();
+  for (const d of Object.values(lv.doors)) {
+    if (d.open === d.target) continue;
+    if (d.target < d.open) {
+      // zavírání – nesmí zavřít na družinu nebo nepřítele
+      const m = monsterAt(lv, d.x, d.y);
+      const party = G.party.x === d.x && G.party.y === d.y;
+      if (m || party) {
+        d.target = 1;
+        if (m) { m.hp -= 4; m.hurt = 3; if (m.hp <= 0) m.hp = 1; }
+        if (party) { for (const mm of alive()) if (rand(0, 1)) damageMember(mm, rand(1, 4)); msg('Dveře vás přiskříply!', 'bad'); }
+        sfx('thud');
+        continue;
+      }
+      d.open = Math.max(d.target, d.open - 0.2);
+    } else d.open = Math.min(d.target, d.open + 0.2);
+  }
+  for (const dec of Object.values(lv.decor)) if (dec.pressT > 0) dec.pressT--;
+}
+
+// ---------- vstup družiny do buňky ----------
+let changeLevelFn = null;
+export function setChangeLevel(fn) { changeLevelFn = fn; }
+
+export function checkPartyCell(fromTrap = false) {
+  const lv = L();
+  const p = G.party;
+  const k = key(p.x, p.y);
+  const c = lv.grid[p.y][p.x];
+  if (c === 'O' && (lv.pits[k]?.open ?? true)) {
+    msg(fromTrap ? 'Podlaha se pod vámi propadla!' : 'Spadli jste do jámy!', 'bad');
+    sfx('fall');
+    for (const m of alive()) damageMember(m, rand(3, 8));
+    changeLevelFn(lv.index + 1, p.x, p.y, p.dir, true);
+    return;
+  }
+  const tele = lv.teleports[k];
+  if (c === 'T' && tele && tele.active) {
+    sfx('teleport');
+    G.effects.push({ spr: 'sparkle', x: p.x + 0.5, y: p.y + 0.5, ttl: 6 });
+    const to = tele.to;
+    if (to.level !== undefined && to.level !== lv.index) { changeLevelFn(to.level, to.x, to.y, to.dir ?? p.dir); return; }
+    p.x = to.x; p.y = to.y; if (to.dir !== undefined) p.dir = to.dir;
+    if (to.msg) msg(to.msg, 'story');
+    refreshPlates(lv);
+    checkPartyCell();
+    return;
+  }
+  const st = lv.stairs[k];
+  if (st) {
+    sfx('stairs');
+    changeLevelFn(st.to.level, st.to.x, st.to.y, st.to.dir ?? p.dir);
+    return;
+  }
+  const z = lv.zones[k];
+  if (z && !(z.once !== false && z.fired)) {
+    z.fired = true;
+    msg(z.text, 'story');
+    if (z.actions) runActions(lv, z.actions);
+  }
+  refreshPlates(lv);
+}
+
+// ---------- kliknutí na dekoraci ve zdi ----------
+export function decorTexName(dec) {
+  switch (dec.type) {
+    case 'lever': return dec.state ? 'lever_down' : 'lever_up';
+    case 'button': return dec.pressT > 0 ? 'button_pressed' : 'button';
+    case 'keyhole': return dec.state ? 'keyhole_used' : 'keyhole';
+    case 'sconce': return dec.state ? 'sconce_empty' : 'sconce';
+    case 'shrine': case 'altar': return 'altar';
+    default: return dec.type;
+  }
+}
+
+export function clickDecor(dec) {
+  const lv = L();
+  const held = G.held;
+  switch (dec.type) {
+    case 'lever':
+      dec.state = !dec.state;
+      sfx('lever');
+      runActions(lv, dec.state ? (dec.onDown || dec.actions) : (dec.onUp || dec.actions));
+      return;
+    case 'button':
+      dec.pressT = 3;
+      sfx('click');
+      if (dec.once && dec.fired) { msg('Tlačítko už nic nedělá.'); return; }
+      dec.fired = true;
+      runActions(lv, dec.actions);
+      return;
+    case 'plaque':
+      msg('Nápis ve zdi: „' + dec.text + '“', 'story');
+      return;
+    case 'crack':
+      msg(dec.text || 'Ve zdi je hluboká trhlina. Cítíte z ní průvan.');
+      return;
+    case 'alcove':
+      if (held) {
+        dec.items.push(held); G.held = null; sfx('drop');
+        if (dec.want && held.t === dec.want && !dec.fired) { dec.fired = true; runActions(lv, dec.actions); }
+      } else if (dec.items.length) {
+        G.held = dec.items.pop(); sfx('pickup');
+        msg('Vzali jste: ' + itemName(G.held) + '.');
+        if (dec.want && dec.onTake && !dec.items.some((i) => i.t === dec.want)) runActions(lv, dec.onTake);
+      } else msg('Výklenek je prázdný.');
+      G.dirty = true;
+      return;
+    case 'keyhole':
+      if (dec.state) { msg('Zámek je už odemčený.'); return; }
+      if (held && held.t === dec.key) {
+        G.held = null; dec.state = true; sfx('unlock');
+        msg('Klíč zapadl a zámek cvakl.', 'good');
+        runActions(lv, dec.actions);
+      } else if (held && ITEMS[held.t].kind === 'key') msg('Tento klíč do zámku nepasuje.');
+      else msg(`Zámek. Potřebujete: ${ITEMS[dec.key].name.toLowerCase()}.`);
+      G.dirty = true;
+      return;
+    case 'fountain':
+      if (held && held.t === 'waterskin') { held.charges = ITEMS.waterskin.charges; msg('Naplnili jste měch vodou.'); sfx('drink'); }
+      else if (!held) { for (const m of alive()) m.water = 100; msg('Družina se napila z pramene.', 'good'); sfx('drink'); }
+      else msg('Voda z pramene stéká po předmětu.');
+      G.dirty = true;
+      return;
+    case 'sconce':
+      if (!dec.state && !held) { G.held = makeItem('torch'); dec.state = true; sfx('pickup'); msg('Vzali jste pochodeň ze stěny.'); }
+      else if (dec.state && held && held.t === 'torch') { G.held = null; dec.state = false; sfx('drop'); }
+      else if (dec.state) msg('Držák na pochodeň je prázdný.');
+      G.dirty = true;
+      return;
+    case 'shrine': {
+      const dead = G.party.members.filter((m) => m.dead);
+      if (!dead.length) { msg('Oltář tiše září. Nikdo z družiny jeho pomoc nepotřebuje.'); return; }
+      if ((dec.uses ?? 2) <= 0) { msg('Oltář pohasl a jeho síla je vyčerpaná.'); return; }
+      dec.uses = (dec.uses ?? 2) - 1;
+      for (const m of dead) { reviveMember(m); msg(`${m.name} se vrací mezi živé!`, 'good'); }
+      sfx('levelup');
+      return;
+    }
+    case 'altar':
+      if (held && held.t === 'crystal') {
+        G.held = null; sfx('teleport');
+        runActions(lv, dec.actions);
+      } else msg(dec.text || 'Na oltáři je prohlubeň ve tvaru krystalu.');
+      return;
+  }
+}

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hlubiny Šedé věže</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="game">
+  <header>
+    <h1>Hlubiny Šedé věže</h1>
+    <span id="status"></span>
+    <nav>
+      <button id="btn-rest" title="Odpočinek (R)">Odpočinek</button>
+      <button id="btn-map" title="Mapa (M)">Mapa</button>
+      <button id="btn-save" title="Uložit (K)">Uložit</button>
+      <button id="btn-load" title="Načíst (L)">Načíst</button>
+      <button id="btn-sound">Zvuk: zap</button>
+      <button id="btn-help">Nápověda</button>
+    </nav>
+  </header>
+  <div id="party"></div>
+  <main>
+    <div id="viewwrap">
+      <canvas id="view"></canvas>
+      <div id="inv" hidden></div>
+      <div id="scroll" hidden><div class="paper"><div class="txt"></div><small>(kliknutím zavřete)</small></div></div>
+      <div id="overlay"><div class="ov"><h1>Načítání…</h1></div></div>
+      <div id="heldname"></div>
+    </div>
+    <aside>
+      <div id="magic" class="panel"></div>
+      <div id="actions" class="panel"></div>
+      <div class="panel navpanel">
+        <div id="moves"></div>
+        <canvas id="minimap"></canvas>
+      </div>
+    </aside>
+  </main>
+  <div id="log"></div>
+</div>
+<img id="cursor" hidden alt="">
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
