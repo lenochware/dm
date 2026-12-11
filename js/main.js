@@ -9,6 +9,7 @@ import { updateMonsters } from './monsters.js';
 import { updateProjectiles, updateEffects } from './combat.js';
 import { updateDoors, checkPartyCell, setChangeLevel, monsterMoved, refreshPlates } from './mechanisms.js';
 import { initRenderer, render } from './renderer.js';
+import { init3D, render3D, has3D } from './renderer3d.js';
 import { buildUI, refreshUI, drawMinimap, markExplored, toggleInventory, isInventoryOpen, toggleMap, resetUIState } from './ui.js';
 import { initAudio, sfx, toggleMute } from './audio.js';
 import { saveGame, loadGame, hasSave } from './save.js';
@@ -130,7 +131,9 @@ function frame(now) {
   }
   if (G.started) {
     const light = Math.min(1.2, torchLight + G.magicLight);
+    // softwarový renderer běží vždy – v 3D režimu skrytě kvůli mapě klikatelných objektů
     render(Math.min(1, acc / TICK_MS), light);
+    if (use3D) render3D(light);
     refreshUI();
     drawMinimap();
     $('#viewwrap').classList.toggle('resting', G.resting);
@@ -194,10 +197,29 @@ document.addEventListener('keydown', (e) => {
   else if (e.code === 'Escape') { if (isInventoryOpen()) toggleInventory(-1); }
   else if (e.code === 'KeyR') toggleRest();
   else if (e.code === 'KeyM') toggleMap();
+  else if (e.code === 'KeyV') toggleView();
   else if (e.code === 'KeyK') doSave();
   else if (e.code === 'KeyL') doLoad();
   else if (e.code === 'KeyP') { paused = !paused; msg(paused ? 'Pozastaveno (P pro pokračování).' : 'Pokračujete.'); }
 });
+
+// ---------- přepínání 2D / 3D pohledu ----------
+const VIEW_PREF = 'hlubiny_view3d';
+let use3D = false;
+function setView3D(on) {
+  use3D = on && has3D();
+  $('#view').hidden = use3D;
+  $('#view3d').hidden = !use3D;
+  // pojistka i pro případ, že by se načetly starší styly
+  $('#view').style.display = use3D ? 'none' : '';
+  $('#view3d').style.display = use3D ? '' : 'none';
+  $('#btn-3d').textContent = use3D ? 'Pohled: 3D' : 'Pohled: 2D';
+  try { localStorage.setItem(VIEW_PREF, use3D ? '1' : '0'); } catch (e) { /* bez úložiště */ }
+}
+function toggleView() {
+  if (!has3D()) { msg('Prohlížeč nepovolil WebGL, 3D pohled není k dispozici. Zkontrolujte hardwarovou akceleraci.', 'bad'); return; }
+  setView3D(!use3D);
+}
 
 function toggleRest() {
   if (G.over) return;
@@ -211,6 +233,15 @@ async function boot() {
   initTextures();
   initSprites();
   initRenderer($('#view'));
+  init3D($('#view3d'));
+  let pref = false;
+  try { pref = localStorage.getItem(VIEW_PREF) === '1'; } catch (e) { /* bez úložiště */ }
+  setView3D(pref);
+  if (!has3D()) {
+    const b = $('#btn-3d');
+    b.textContent = '3D nedostupné';
+    b.title = 'Prohlížeč nepovolil WebGL (zkontrolujte hardwarovou akceleraci).';
+  }
   try {
     levelSrc = await Promise.all(LEVEL_FILES.map(fetchLevel));
   } catch (e) {
@@ -220,6 +251,7 @@ async function boot() {
   buildUI({ move });
   $('#btn-save').addEventListener('click', doSave);
   $('#btn-load').addEventListener('click', doLoad);
+  $('#btn-3d').addEventListener('click', toggleView);
   $('#btn-rest').addEventListener('click', toggleRest);
   $('#btn-map').addEventListener('click', toggleMap);
   $('#btn-sound').addEventListener('click', (e) => { initAudio(); e.target.textContent = toggleMute() ? 'Zvuk: vyp' : 'Zvuk: zap'; });
@@ -230,4 +262,6 @@ async function boot() {
   window.__G = G; // pro ladění v konzoli
   requestAnimationFrame(frame);
 }
-boot();
+// modul se vkládá z hlavičky stránky – počkej, až bude HTML celé načtené
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+else boot();

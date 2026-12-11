@@ -52,7 +52,7 @@ function shadeAt(d) {
   return (b * 256) | 0;
 }
 
-function floorTexFor(lv, c, x, y) {
+export function floorTexFor(lv, c, x, y) {
   switch (c) {
     case 'P': return TEX.plate;
     case 'O': return (lv.pits[key(x, y)]?.open ?? true) ? TEX.pit : TEX.trapdoor;
@@ -63,7 +63,7 @@ function floorTexFor(lv, c, x, y) {
   }
 }
 
-function wallTexName(lv, x, y) {
+export function wallTexName(lv, x, y) {
   if (lv.wallTex === 'wall') return ((x * 7 + y * 13) % 6 === 0) ? 'wall_moss' : 'wall';
   return lv.wallTex;
 }

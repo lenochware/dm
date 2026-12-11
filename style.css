@@ -56,8 +56,9 @@ header nav { margin-left: auto; display: flex; gap: 4px; flex-wrap: wrap; }
 /* ---- hlavní část ---- */
 main { display: flex; gap: 8px; align-items: flex-start; }
 #viewwrap { position: relative; width: 640px; flex: none; border: 2px solid var(--edge); background: #000; }
-#view { display: block; width: 640px; height: 400px; image-rendering: pixelated; cursor: crosshair; }
-#viewwrap.resting #view { filter: brightness(.45) sepia(.4); }
+#view, #view3d { display: block; width: 640px; height: 400px; image-rendering: pixelated; cursor: crosshair; }
+#view[hidden], #view3d[hidden] { display: none; }
+#viewwrap.resting #view, #viewwrap.resting #view3d { filter: brightness(.45) sepia(.4); }
 #heldname { position: absolute; left: 6px; bottom: 4px; font-size: 12px; color: var(--amber); text-shadow: 0 0 3px #000; pointer-events: none; }
 aside { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .panel { background: var(--panel); border: 1px solid var(--edge); border-radius: 4px; padding: 6px; }
@@ -135,7 +136,7 @@ aside { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; 
 @media (max-width: 1000px) {
   main { flex-direction: column; }
   #viewwrap { width: 100%; }
-  #view { width: 100%; height: auto; aspect-ratio: 8 / 5; }
+  #view, #view3d { width: 100%; height: auto; aspect-ratio: 8 / 5; }
   aside { width: 100%; }
   #party { grid-template-columns: repeat(2, 1fr); }
   .invbody { grid-template-columns: 1fr; }

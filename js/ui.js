@@ -146,18 +146,20 @@ export function buildUI(handlers) {
     mv.appendChild(b);
   }
 
-  // klikání do 3D pohledu
-  const view = $('#view');
-  view.addEventListener('click', (e) => {
-    const r = view.getBoundingClientRect();
-    onViewClick((e.clientX - r.left) / r.width * VW, (e.clientY - r.top) / r.height * VH);
-  });
-  view.addEventListener('contextmenu', (e) => e.preventDefault());
-  view.addEventListener('mousemove', (e) => {
-    const r = view.getBoundingClientRect();
-    const hit = pickAt((e.clientX - r.left) / r.width * VW, (e.clientY - r.top) / r.height * VH);
-    view.style.cursor = hit && hit.kind !== 'floor' ? 'pointer' : G.held ? 'none' : 'crosshair';
-  });
+  // klikání do pohledu – 2D i 3D plátno mají stejné promítání,
+  // takže obě používají mapu objektů softwarového rendereru
+  for (const view of [$('#view'), $('#view3d')]) {
+    view.addEventListener('click', (e) => {
+      const r = view.getBoundingClientRect();
+      onViewClick((e.clientX - r.left) / r.width * VW, (e.clientY - r.top) / r.height * VH);
+    });
+    view.addEventListener('contextmenu', (e) => e.preventDefault());
+    view.addEventListener('mousemove', (e) => {
+      const r = view.getBoundingClientRect();
+      const hit = pickAt((e.clientX - r.left) / r.width * VW, (e.clientY - r.top) / r.height * VH);
+      view.style.cursor = hit && hit.kind !== 'floor' ? 'pointer' : G.held ? 'none' : 'crosshair';
+    });
+  }
 
   // kurzor s drženým předmětem
   const cur = $('#cursor');
