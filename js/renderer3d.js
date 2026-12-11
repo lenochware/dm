@@ -66,12 +66,16 @@ export function has3D() { return !!renderer; }
 
 // ---------- textury a materiály ----------
 const texCache = new WeakMap();
+// textura pro 3D: bitmapová v plném rozlišení, jinak procedurální 64×64
+const cv = (t) => t.hires || t.canvas;
+
 function texOf(canvas) {
   let t = texCache.get(canvas);
   if (!t) {
     t = new THREE.CanvasTexture(canvas);
     t.colorSpace = THREE.SRGBColorSpace;
-    t.magFilter = THREE.NearestFilter;
+    // procedurální pixel-art ostře, bitmapy (pokud manifest neřekne jinak) vyhlazeně
+    t.magFilter = canvas.hires && canvas.smooth ? THREE.LinearFilter : THREE.NearestFilter;
     t.minFilter = THREE.LinearMipmapLinearFilter;
     t.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
     texCache.set(canvas, t);
@@ -144,14 +148,14 @@ function build(lv) {
     if (!b) { b = { canvas, v: [], n: [], uv: [] }; buckets.set(canvas, b); }
     return b;
   };
-  const ceil = (TEX[lv.ceilTex] || TEX.ceiling).canvas;
+  const ceil = cv(TEX[lv.ceilTex] || TEX.ceiling);
 
   for (let y = 0; y < lv.h; y++) {
     for (let x = 0; x < lv.w; x++) {
       const c = charAt(lv, x, y);
       if (c === '#' || c === ' ' || c === 'S') continue;
       // podlaha (normála nahoru)
-      pushQuad(bucket(floorTexFor(lv, c, x, y).canvas),
+      pushQuad(bucket(cv(floorTexFor(lv, c, x, y))),
         [[x, 0, y + 1], [x + 1, 0, y + 1], [x + 1, 0, y], [x, 0, y]], UV_STD, [0, 1, 0]);
       // strop (normála dolů)
       pushQuad(bucket(ceil),
@@ -169,7 +173,7 @@ function build(lv) {
           const b = { v: [], n: [], uv: [] };
           pushQuad(b, P, UV_STD, N);
           const name = decorTexName(dec);
-          const mesh = new THREE.Mesh(geometryFrom(b), matOf(decorTex(wname, name).canvas, name === 'sconce' ? 'glow' : 'solid'));
+          const mesh = new THREE.Mesh(geometryFrom(b), matOf(cv(decorTex(wname, name)), name === 'sconce' ? 'glow' : 'solid'));
           group.add(mesh);
           decorMeshes.push({ mesh, dec, wname, name });
           if (dec.type === 'sconce') {
@@ -179,7 +183,7 @@ function build(lv) {
             sconceLights.push({ light, dec });
           }
         } else {
-          pushQuad(bucket(TEX[wname].canvas), P, UV_STD, N);
+          pushQuad(bucket(cv(TEX[wname])), P, UV_STD, N);
         }
       }
     }
@@ -189,7 +193,7 @@ function build(lv) {
   // dveře jako samostatné desky uprostřed buňky
   for (const door of Object.values(lv.doors)) {
     const tex = door.type === 'iron' ? TEX.door_iron : door.type === 'rune' ? TEX.door_rune : TEX.door;
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), matOf(tex.canvas, door.type === 'iron' ? 'alpha' : 'double'));
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), matOf(cv(tex), door.type === 'iron' ? 'alpha' : 'double'));
     mesh.position.set(door.x + 0.5, 0.5, door.y + 0.5);
     if (!door.ns) mesh.rotation.y = Math.PI / 2;
     group.add(mesh);
@@ -439,7 +443,7 @@ export function render3D(light, alpha = 1) {
     const name = decorTexName(dm.dec);
     if (name !== dm.name) {
       dm.name = name;
-      dm.mesh.material = matOf(decorTex(dm.wname, name).canvas, name === 'sconce' ? 'glow' : 'solid');
+      dm.mesh.material = matOf(cv(decorTex(dm.wname, name)), name === 'sconce' ? 'glow' : 'solid');
     }
   }
   for (const s of sconceLights) s.light.intensity = s.dec.state ? 0 : 1.6 * flick;

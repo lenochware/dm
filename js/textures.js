@@ -18,7 +18,7 @@ export function canvasToTex(c) {
 
 export function makeTex(w, h, draw) {
   const c = canvas(w, h);
-  const ctx = c.getContext('2d');
+  const ctx = c.getContext('2d', { willReadFrequently: true });
   draw(ctx, w, h);
   return canvasToTex(c);
 }
@@ -291,13 +291,33 @@ function lever(c, up) {
   c.fillStyle = '#b02a20'; c.beginPath(); c.arc(32, up ? 19 : 55, 3.5, 0, Math.PI * 2); c.fill();
 }
 
+// Výsledná textura zdi s dekorací. Má 64×64 verzi pro 2D renderer a u bitmapových zdí
+// i .hires verzi pro 3D (bitmapová zeď v plném rozlišení + dekorace zvětšená přes ni).
 export function decorTex(wallName, decor) {
   const k = wallName + '|' + decor;
   if (decorCache[k]) return decorCache[k];
   const base = TEX[wallName] || TEX.wall;
-  const draw = DECOR_DRAW[decor];
+  const bmp = DECOR_BMP[decor];
+  const draw = bmp ? (c) => c.drawImage(bmp, 0, 0, 64, 64) : DECOR_DRAW[decor];
   if (!draw) return base;
   const t = makeTex(64, 64, (c) => { c.drawImage(base.canvas, 0, 0); draw(c); });
+  if (base.hires) {
+    const hw = base.hires.width, hh = base.hires.height;
+    const hc = canvas(hw, hh);
+    const x = hc.getContext('2d');
+    x.drawImage(base.hires, 0, 0);
+    if (bmp) x.drawImage(bmp, 0, 0, hw, hh);
+    else {
+      // procedurální dekorace je kreslená pro 64×64 – zvětšit bez rozmazání
+      const ov = canvas(64, 64);
+      draw(ov.getContext('2d'));
+      x.imageSmoothingEnabled = false;
+      x.drawImage(ov, 0, 0, hw, hh);
+    }
+    hc.hires = true;
+    hc.smooth = base.hires.smooth;
+    t.hires = hc;
+  }
   decorCache[k] = t;
   return t;
 }
@@ -305,3 +325,64 @@ export function decorTex(wallName, decor) {
 export function initTextures() {
   drawWallTextures();
 }
+
+// ---------- bitmapové textury (volitelné) ----------
+// textures/manifest.json určuje, které procedurální textury nahradit obrázky.
+// Co v manifestu není, nebo se nepodaří načíst, zůstane procedurální.
+const DECOR_BMP = {};          // název dekorace -> načtený obrázek s průhledným pozadím
+
+async function loadImage(url) {
+  // 'no-cache' = prohlížeč se serveru vždy zeptá, jestli se soubor nezměnil (server cachuje na 30 dní)
+  const r = await fetch(url, { cache: 'no-cache' });
+  if (!r.ok) throw new Error(r.status + ' ' + url);
+  return createImageBitmap(await r.blob());
+}
+
+export async function loadBitmapTextures(base = 'textures/') {
+  const report = { loaded: [], failed: [] };
+  let man;
+  try {
+    const r = await fetch(base + 'manifest.json', { cache: 'no-cache' });
+    if (!r.ok) return report;
+    man = await r.json();
+  } catch (e) {
+    console.warn('Manifest textur nelze načíst:', e);
+    return report;
+  }
+  const smooth = man.filter !== 'nearest';
+  const jobs = [];
+  for (const [name, file] of Object.entries(man.textures || {})) {
+    if (!TEX[name]) { report.failed.push(name + ' (neznámý název)'); continue; }
+    jobs.push(loadImage(base + file).then((img) => {
+      // plné rozlišení pro 3D
+      const hi = canvas(img.width, img.height);
+      hi.getContext('2d').drawImage(img, 0, 0);
+      hi.hires = true;
+      hi.smooth = smooth;
+      // zmenšenina 64×64 pro 2D renderer
+      const lo = canvas(64, 64);
+      const lx = lo.getContext('2d', { willReadFrequently: true });
+      lx.imageSmoothingQuality = 'high';
+      lx.drawImage(img, 0, 0, 64, 64);
+      const t = canvasToTex(lo);
+      t.hires = hi;
+      TEX[name] = t;
+      report.loaded.push(name);
+    }, (e) => report.failed.push(name + ' (' + e.message + ')')));
+  }
+  for (const [name, file] of Object.entries(man.decor || {})) {
+    if (!DECOR_DRAW[name]) { report.failed.push('decor ' + name + ' (neznámý název)'); continue; }
+    jobs.push(loadImage(base + file).then((img) => {
+      DECOR_BMP[name] = img;
+      report.loaded.push('decor ' + name);
+    }, (e) => report.failed.push('decor ' + name + ' (' + e.message + ')')));
+  }
+  await Promise.all(jobs);
+  for (const k of Object.keys(decorCache)) delete decorCache[k];
+  if (report.loaded.length) console.info('Bitmapové textury:', report.loaded.join(', '));
+  if (report.failed.length) console.warn('Textury, které se nepodařilo načíst:', report.failed.join(', '));
+  return report;
+}
+
+// seznam názvů, které lze nahradit (pro README a kontrolu)
+export function textureNames() { return { textures: Object.keys(TEX), decor: Object.keys(DECOR_DRAW) }; }

@@ -1,7 +1,7 @@
 // Hlubiny Šedé věže – hlavní smyčka, vstup, přechody mezi patry
 import { G, L, msg } from './state.js';
 import { DX, DY, TICK_MS, turnLeft, turnRight, opposite, setNextId, key } from './util.js';
-import { initTextures } from './textures.js';
+import { initTextures, loadBitmapTextures } from './textures.js';
 import { initSprites } from './sprites.js';
 import { fetchLevel, buildLevel, isPassable, monsterAt } from './map.js';
 import { createParty, partySecond, partyLight, alive, maxLoad, load } from './party.js';
@@ -233,6 +233,7 @@ function toggleRest() {
 // ---------- start ----------
 async function boot() {
   initTextures();
+  await loadBitmapTextures(); // volitelné bitmapy z textures/manifest.json, jinak zůstanou procedurální
   initSprites();
   initRenderer($('#view'));
   init3D($('#view3d'));
