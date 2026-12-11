@@ -43,6 +43,8 @@ zůstane procedurální, takže textury můžete nahrazovat postupně.
 | `door` | dřevěné dveře |
 | `door_iron` | železná mříž – **potřebuje průhlednost** (PNG s alfa kanálem) |
 | `door_rune` | runové dveře |
+| `wood` | stůl a truhla (jen 3D pohled) |
+| `altar_stone`, `altar_front` | oltář; `altar_front` je jeho přední strana (jen 3D pohled) |
 
 ## Názvy dekorací (`decor`)
 

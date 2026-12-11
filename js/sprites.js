@@ -183,7 +183,56 @@ function fog(c) {
   for (let i = 0; i < 25; i++) circ(c, 8 + Math.random() * 48, 10 + Math.random() * 44, 4 + Math.random() * 8, 'rgba(90,60,120,0.35)');
 }
 
+// ---------- nábytek pro 2D pohled (pohled zepředu, poměr stran = skutečné rozměry) ----------
+function propTable(c) {               // 0,84 × 0,45
+  c.fillStyle = '#3e2a18'; c.fillRect(12, 8, 4, 22); c.fillRect(48, 8, 4, 22);   // zadní nohy
+  c.fillStyle = '#7a5434'; c.fillRect(0, 0, 64, 4);                              // deska
+  c.fillStyle = '#9a6e46'; c.fillRect(0, 0, 64, 1);
+  c.fillStyle = '#5a3c24'; c.fillRect(1, 4, 62, 4);                              // lub
+  c.fillStyle = '#634229'; c.fillRect(3, 8, 5, 26); c.fillRect(56, 8, 5, 26);    // přední nohy
+}
+function propChest(open) {
+  return (c, w, h) => {
+    const b = h - 27;                                       // horní hrana korpusu
+    if (open) {
+      c.fillStyle = '#3e2a18'; c.fillRect(3, 2, 58, b - 2);  // vnitřek zvednutého víka
+      c.fillStyle = '#55555c'; c.fillRect(10, 2, 3, b - 2); c.fillRect(51, 2, 3, b - 2);
+      c.fillStyle = '#140d07'; c.fillRect(3, b - 3, 58, 5);  // tmavý vnitřek truhly
+    } else {
+      c.fillStyle = '#6e4a2c'; c.fillRect(2, b - 6, 60, 7);  // víko
+      c.fillStyle = '#8a603a'; c.fillRect(3, b - 7, 58, 2);
+    }
+    c.fillStyle = '#5e3e24'; c.fillRect(0, b, 64, 27);       // korpus
+    c.fillStyle = 'rgba(0,0,0,0.25)'; c.fillRect(0, b + 9, 64, 1); c.fillRect(0, b + 18, 64, 1);
+    c.fillStyle = '#55555c'; c.fillRect(9, b - (open ? 0 : 6), 4, 27 + (open ? 0 : 6)); c.fillRect(51, b - (open ? 0 : 6), 4, 27 + (open ? 0 : 6));
+    c.fillStyle = '#b08a40'; c.fillRect(28, b + 1, 8, 8);    // zámek
+    c.fillStyle = '#2a1d12'; c.fillRect(31, b + 4, 2, 3);
+  };
+}
+function propAltar(c) {               // 0,9 × 0,58
+  c.fillStyle = '#5d5664'; c.fillRect(5, 6, 54, 35);
+  c.fillStyle = 'rgba(0,0,0,0.25)';
+  for (let y = 16; y < 41; y += 10) c.fillRect(5, y, 54, 1);
+  c.fillRect(22, 6, 1, 10); c.fillRect(42, 16, 1, 10); c.fillRect(28, 26, 1, 10);
+  c.fillStyle = '#8b829a'; c.fillRect(0, 0, 64, 6);
+  c.fillStyle = '#a69dba'; c.fillRect(0, 0, 64, 1);
+  c.strokeStyle = '#c8b8ff'; c.lineWidth = 1;
+  c.beginPath(); c.arc(32, 24, 6, 0, Math.PI * 2); c.stroke();
+  c.beginPath(); c.moveTo(32, 16); c.lineTo(32, 32); c.stroke();
+}
+// výška spritu ve světě (šířka plyne z poměru stran)
+export const PROP_SPR = {
+  table: { spr: 'prop_table', h: 0.45 },
+  chest: { spr: 'prop_chest', h: 0.36 },
+  chest_open: { spr: 'prop_chest_open', h: 0.76 },
+  altar: { spr: 'prop_altar', h: 0.58 },
+};
+
 export function initSprites() {
+  SPR.prop_table = makeTex(64, 34, propTable);
+  SPR.prop_chest = makeTex(64, 33, propChest(false));
+  SPR.prop_chest_open = makeTex(64, 70, propChest(true));
+  SPR.prop_altar = makeTex(64, 41, propAltar);
   const mons = { slug, rat, warden, spore, wisp, golem };
   for (const [k, f] of Object.entries(mons)) {
     SPR[k] = makeTex(64, 64, f(false));

@@ -2,10 +2,10 @@
 import { G, L } from './state.js';
 import { DX, DY, key, key3, opposite } from './util.js';
 import { TEX, decorTex } from './textures.js';
-import { SPR } from './sprites.js';
+import { SPR, PROP_SPR } from './sprites.js';
 import { iconTex } from './items.js';
 import { MONSTERS } from './monsters.js';
-import { charAt } from './map.js';
+import { charAt, propItemZ } from './map.js';
 import { decorTexName, doorVis } from './mechanisms.js';
 
 export const VW = 320, VH = 200;
@@ -50,6 +50,16 @@ function shadeAt(d) {
   if (b < ambient) b = ambient;
   if (b > 1) b = 1;
   return (b * 256) | 0;
+}
+
+// Výklenek: otvor v textuře 'alcove' je x 15–49, y 25–49 (z 64 px). Předměty leží na jeho dně.
+export const ALCOVE_Z = 1 - 49 / 64;
+export const ALCOVE_SLOTS = [0, -0.13, 0.13];
+// střed dna výklenku na stěně posunutý o 'into' do zdi (záporné = před zeď) a směr doprava podél zdi
+export function alcoveSpot(dec, into) {
+  const f = dec.face;
+  const ax = dec.wx + 0.5 + DX[f] * (0.5 - into), ay = dec.wy + 0.5 + DY[f] * (0.5 - into);
+  return [ax, ay, DX[(f + 1) & 3], DY[(f + 1) & 3]];
 }
 
 export function floorTexFor(lv, c, x, y) {
@@ -242,17 +252,47 @@ export function render(alpha, light) {
     }
   };
 
+  // nábytek
+  for (const prop of Object.values(lv.props || {})) {
+    if (Math.abs(prop.x - p.x) + Math.abs(prop.y - p.y) > 12) continue;
+    const front = prop.x === fx0 && prop.y === fy0;
+    const id = front ? reg('prop:' + prop.x + ',' + prop.y, { kind: 'prop', prop }) : 0;
+    const ps = PROP_SPR[prop.type === 'chest' && (prop.vis ?? (prop.open ? 1 : 0)) > 0.5 ? 'chest_open' : prop.type];
+    if (ps) drawSprite(SPR[ps.spr], prop.x + 0.5, prop.y + 0.5, ps.h, 0, { id });
+  }
+
+  // předměty ve výklencích
+  for (const dec of Object.values(lv.decor)) {
+    if (dec.type !== 'alcove' || !dec.items.length) continue;
+    if (Math.abs(dec.wx - p.x) + Math.abs(dec.wy - p.y) > 8) continue;
+    const [ax, ay, lx, ly] = alcoveSpot(dec, -0.04);
+    dec.items.slice(-3).forEach((it, n) => {
+      const o = ALCOVE_SLOTS[n];
+      drawSprite(iconTex(it), ax + lx * o, ay + ly * o, 0.15, ALCOVE_Z);
+    });
+  }
+
   // předměty na podlaze (jen v okolí)
   const R = 7;
   for (let cy = p.y - R; cy <= p.y + R; cy++) {
     for (let cx = p.x - R; cx <= p.x + R; cx++) {
       const items = lv.floor[key(cx, cy)];
       if (!items || !items.length) continue;
+      const prop = lv.props?.[key(cx, cy)];
+      const pz = prop ? propItemZ(prop) : 0;
+      if (pz < 0) continue; // zavřená truhla
       const own = cx === p.x && cy === p.y, front = cx === fx0 && cy === fy0;
       const id = (own || front) ? reg('items:' + cx + ',' + cy, { kind: 'items', x: cx, y: cy }) : 0;
       const shown = items.slice(-4);
       shown.forEach((it, n) => {
         let ox, oy;
+        if (prop) {
+          // na nábytku: blíž ke středu a kousek k hráči, aby je sprite nábytku nepřekryl
+          ox = ((((it.id * 37) % 60) / 100) - 0.3) * 0.5 - dirX * 0.15;
+          oy = ((((it.id * 53) % 60) / 100) - 0.3) * 0.5 - dirY * 0.15;
+          drawSprite(iconTex(it), cx + 0.5 + ox, cy + 0.5 + oy, 0.2, pz, { id });
+          return;
+        }
         if (own) {
           // ve vlastní buňce vždy v přední polovině, vlevo/vpravo
           const lat = (n % 2 ? 0.22 : -0.22) + (n > 1 ? 0.06 : 0);

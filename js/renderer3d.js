@@ -9,9 +9,9 @@ import { TEX, decorTex } from './textures.js';
 import { SPR } from './sprites.js';
 import { iconTex } from './items.js';
 import { MONSTERS } from './monsters.js';
-import { charAt, isOpaqueWall } from './map.js';
+import { charAt, isOpaqueWall, propItemZ } from './map.js';
 import { decorTexName, doorVis } from './mechanisms.js';
-import { floorTexFor, wallTexName } from './renderer.js';
+import { floorTexFor, wallTexName, ALCOVE_Z, ALCOVE_SLOTS, alcoveSpot } from './renderer.js';
 
 const W3 = 640, H3 = 400;
 const MOVE_MS = 200, TURN_MS = 160;
@@ -32,6 +32,7 @@ const decorMeshes = [];
 const doorMeshes = [];
 const sconceLights = [];
 const projLights = [];
+const propMeshes = [];
 
 // ---------- inicializace ----------
 export function init3D(canvas) {
@@ -91,6 +92,7 @@ function matOf(canvas, kind = 'solid') {
     const map = texOf(canvas);
     if (kind === 'alpha') m[kind] = new THREE.MeshLambertMaterial({ map, alphaTest: 0.5, side: THREE.DoubleSide });
     else if (kind === 'double') m[kind] = new THREE.MeshLambertMaterial({ map, side: THREE.DoubleSide });
+    else if (kind === 'dim') m[kind] = new THREE.MeshLambertMaterial({ map, color: 0x8a8a8a }); // vnitřek výklenku
     else if (kind === 'glow') m[kind] = new THREE.MeshLambertMaterial({ map, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.8, fog: false });
     else m[kind] = new THREE.MeshLambertMaterial({ map });
   }
@@ -141,7 +143,7 @@ function disposeGroup() {
 function build(lv) {
   disposeGroup();
   group = new THREE.Group();
-  decorMeshes.length = 0; doorMeshes.length = 0; sconceLights.length = 0;
+  decorMeshes.length = 0; doorMeshes.length = 0; sconceLights.length = 0; propMeshes.length = 0;
   const buckets = new Map();
   const bucket = (canvas) => {
     let b = buckets.get(canvas);
@@ -169,7 +171,14 @@ function build(lv) {
         const N = [-DX[d], 0, -DY[d]];
         const wname = wallTexName(lv, nx, ny);
         const dec = lv.decor[key3(nx, ny, opposite(d))];
-        if (dec) {
+        if (dec && dec.type === 'alcove') {
+          // skutečný výklenek: zeď s otvorem + vyhloubená niša
+          const { face, inner } = alcoveGeometry(P, N, d);
+          const mesh = new THREE.Mesh(geometryFrom(face), matOf(cv(decorTex(wname, 'alcove'))));
+          group.add(mesh);
+          decorMeshes.push({ mesh, dec, wname, name: 'alcove' });
+          group.add(new THREE.Mesh(geometryFrom(inner), matOf(cv(TEX[wname]), 'dim')));
+        } else if (dec) {
           const b = { v: [], n: [], uv: [] };
           pushQuad(b, P, UV_STD, N);
           const name = decorTexName(dec);
@@ -199,7 +208,79 @@ function build(lv) {
     group.add(mesh);
     doorMeshes.push({ mesh, door });
   }
+  for (const prop of Object.values(lv.props || {})) buildProp(lv, prop);
   scene.add(group);
+}
+
+// ---------- výklenek ----------
+// Otvor odpovídá textuře 'alcove' (x 15–49, y 25–49 z 64 px), hloubka niše do zdi.
+const AL = { u0: 15 / 64, u1: 49 / 64, v0: ALCOVE_Z, v1: 1 - 25 / 64, depth: 0.32 };
+function alcoveGeometry(P, N, d) {
+  const BL = P[0];
+  const R = [P[1][0] - BL[0], 0, P[1][2] - BL[2]];   // doprava podél zdi (délka 1)
+  const W = [DX[d], 0, DY[d]];                       // dovnitř zdi
+  const pt = (u, v, w = 0) => [BL[0] + R[0] * u + W[0] * w, v, BL[2] + R[2] * u + W[2] * w];
+  const { u0, u1, v0, v1, depth: D } = AL;
+  const face = { v: [], n: [], uv: [] };
+  const rect = (ua, ub, va, vb) =>
+    pushQuad(face, [pt(ua, va), pt(ub, va), pt(ub, vb), pt(ua, vb)], [[ua, va], [ub, va], [ub, vb], [ua, vb]], N);
+  rect(0, 1, 0, v0); rect(0, 1, v1, 1); rect(0, u0, v0, v1); rect(u1, 1, v0, v1);
+  const inner = { v: [], n: [], uv: [] };
+  // pořadí vrcholů vždy proti směru hodinových ručiček při pohledu ze strany normály
+  pushQuad(inner, [pt(u0, v0, D), pt(u1, v0, D), pt(u1, v1, D), pt(u0, v1, D)], [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], N);  // zadní stěna
+  pushQuad(inner, [pt(u0, v0), pt(u1, v0), pt(u1, v0, D), pt(u0, v0, D)], [[u0, 0], [u1, 0], [u1, D], [u0, D]], [0, 1, 0]);  // dno
+  pushQuad(inner, [pt(u1, v1), pt(u0, v1), pt(u0, v1, D), pt(u1, v1, D)], [[u1, 0], [u0, 0], [u0, D], [u1, D]], [0, -1, 0]); // strop
+  pushQuad(inner, [pt(u0, v0), pt(u0, v0, D), pt(u0, v1, D), pt(u0, v1)], [[0, v0], [D, v0], [D, v1], [0, v1]], R);        // levý bok
+  pushQuad(inner, [pt(u1, v0, D), pt(u1, v0), pt(u1, v1), pt(u1, v1, D)], [[0, v0], [D, v0], [D, v1], [0, v1]], [-R[0], 0, -R[2]]); // pravý bok
+  return { face, inner };
+}
+
+// ---------- nábytek ----------
+// Model je postavený přední stranou k -z, otočí se podle prop.dir (0 = sever).
+let brassMat = null, ironMat = null;
+function buildProp(lv, prop) {
+  const g = new THREE.Group();
+  g.position.set(prop.x + 0.5, 0, prop.y + 0.5);
+  g.rotation.y = -prop.dir * Math.PI / 2;
+  const wood = matOf(cv(TEX.wood));
+  brassMat = brassMat || new THREE.MeshLambertMaterial({ color: 0xb08a40 });
+  ironMat = ironMat || new THREE.MeshLambertMaterial({ color: 0x55555c });
+  const iron = ironMat;
+  const box = (w, h, d, x, y, z, mat, parent = g) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    m.position.set(x, y, z);
+    parent.add(m);
+    return m;
+  };
+  let lid = null;
+  if (prop.type === 'table') {
+    box(0.84, 0.05, 0.62, 0, 0.425, 0, wood);
+    box(0.74, 0.06, 0.52, 0, 0.37, 0, wood);                       // lub pod deskou
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) box(0.06, 0.4, 0.06, sx * 0.36, 0.2, sz * 0.25, wood);
+  } else if (prop.type === 'chest') {
+    // dutý korpus, aby byl vidět obsah otevřené truhly
+    const W = 0.7, H = 0.28, D = 0.44, t = 0.03;
+    box(W, t, D, 0, t / 2, 0, wood);                               // dno
+    box(W, H, t, 0, H / 2, -D / 2 + t / 2, wood);                  // přední stěna
+    box(W, H, t, 0, H / 2, D / 2 - t / 2, wood);                   // zadní stěna
+    box(t, H, D - 2 * t, -W / 2 + t / 2, H / 2, 0, wood);          // boky
+    box(t, H, D - 2 * t, W / 2 - t / 2, H / 2, 0, wood);
+    for (const sx of [-1, 1]) box(0.05, H + 0.005, D + 0.01, sx * 0.24, H / 2, 0, iron);  // kování
+    box(0.09, 0.08, 0.02, 0, H - 0.05, -D / 2 - 0.01, brassMat);   // zámek
+    lid = new THREE.Group();                                       // pant na zadní horní hraně
+    lid.position.set(0, H, D / 2);
+    g.add(lid);
+    box(W, 0.08, D, 0, 0.04, -D / 2, wood, lid);
+    for (const sx of [-1, 1]) box(0.05, 0.085, D + 0.01, sx * 0.24, 0.04, -D / 2, iron, lid);
+  } else if (prop.type === 'altar') {
+    const st = matOf(cv(TEX.altar_stone));
+    // pořadí stran BoxGeometry: +x, -x, +y, -y, +z, -z (přední strana je -z)
+    box(0.74, 0.5, 0.5, 0, 0.25, 0, [st, st, st, st, st, matOf(cv(TEX.altar_front))]);
+    box(0.9, 0.08, 0.64, 0, 0.54, 0, st);
+    box(0.8, 0.04, 0.56, 0, 0.02, 0, st);                          // sokl
+  }
+  group.add(g);
+  propMeshes.push({ prop, lid });
 }
 
 // ---------- plynulý pohyb kamery ----------
@@ -350,9 +431,19 @@ function drawSprites(lv, now, alpha) {
     for (let cx = p.x - R; cx <= p.x + R; cx++) {
       const items = lv.floor[key(cx, cy)];
       if (!items || !items.length) continue;
+      const prop = lv.props?.[key(cx, cy)];
+      let pz = prop ? propItemZ(prop) : 0;
+      if (pz < 0) continue; // zavřená truhla
+      if (prop && prop.type === 'chest') pz = 0.17; // ve 3D vykukují nad okraj truhly
       const own = cx === p.x && cy === p.y;
       items.slice(-4).forEach((it, n) => {
         let ox, oy;
+        if (prop) {
+          ox = ((((it.id * 37) % 60) / 100) - 0.3) * 0.5;
+          oy = ((((it.id * 53) % 60) / 100) - 0.3) * 0.4;
+          placeSprite(iconTex(it).canvas, cx + 0.5 + ox, cy + 0.5 + oy, 0.2, pz);
+          return;
+        }
         if (own) {
           const lat = (n % 2 ? 0.22 : -0.22) + (n > 1 ? 0.06 : 0);
           const fwd = 0.25 + (n > 1 ? 0.12 : 0);
@@ -363,6 +454,17 @@ function drawSprites(lv, now, alpha) {
         placeSprite(iconTex(it).canvas, cx + 0.5 + ox, cy + 0.5 + oy, own ? 0.16 : 0.22, 0);
       });
     }
+  }
+
+  // předměty ve výklencích – na dně niše
+  for (const dec of Object.values(lv.decor)) {
+    if (dec.type !== 'alcove' || !dec.items.length) continue;
+    if (Math.abs(dec.wx - p.x) + Math.abs(dec.wy - p.y) > 8) continue;
+    const [ax, ay, lx, ly] = alcoveSpot(dec, 0.16);
+    dec.items.slice(-3).forEach((it, n) => {
+      const o = ALCOVE_SLOTS[n];
+      placeSprite(iconTex(it).canvas, ax + lx * o, ay + ly * o, 0.15, ALCOVE_Z);
+    });
   }
 
   // nepřátelé
@@ -447,6 +549,7 @@ export function render3D(light, alpha = 1) {
     }
   }
   for (const s of sconceLights) s.light.intensity = s.dec.state ? 0 : 1.6 * flick;
+  for (const pm of propMeshes) if (pm.lid) pm.lid.rotation.x = (pm.prop.vis ?? (pm.prop.open ? 1 : 0)) * 1.85;
 
   const yaw = camera.rotation.y;
   spriteCtx = {

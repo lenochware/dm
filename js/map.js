@@ -25,7 +25,7 @@ export function buildLevel(src, index) {
     grid: src.map.map((r) => r.split('')),
     mossy: src.mossy || [],
     doors: {}, decor: {}, plates: {}, pits: {}, teleports: {}, stairs: {}, secrets: {},
-    zones: {}, floor: {}, monsters: [], ids: {}, explored: {},
+    zones: {}, floor: {}, props: {}, monsters: [], ids: {}, explored: {},
   };
   for (const row of L.grid) while (row.length < L.w) row.push('#');
 
@@ -61,6 +61,14 @@ export function buildLevel(src, index) {
     L.secrets[key(s.x, s.y)] = { id: s.id, x: s.x, y: s.y };
     if (s.id) L.ids[s.id] = { kind: 'secret', k: key(s.x, s.y) };
   }
+  for (const p of src.props || []) {
+    // kus nábytku uprostřed buňky (stůl, truhla, oltář); dir = kam míří jeho přední strana
+    const prop = Object.assign({ dir: 2, open: false, fired: false }, p);
+    delete prop.items;
+    L.props[key(p.x, p.y)] = prop;
+    for (const t of p.items || []) addFloorItem(L, p.x, p.y, typeof t === 'string' ? makeItem(t) : makeItem(t.t, t.extra || {}));
+    if (p.id) L.ids[p.id] = { kind: 'prop', k: key(p.x, p.y) };
+  }
   for (const z of src.zones || []) L.zones[key(z.x, z.y)] = Object.assign({ fired: false }, z);
   for (const it of src.items || []) addFloorItem(L, it.x, it.y, makeItem(it.t, it.extra || {}));
   for (const m of src.monsters || []) L.monsters.push(createMonster(m.t, m.x, m.y, m));
@@ -88,7 +96,17 @@ export function isPassable(L, x, y) {
   const c = charAt(L, x, y);
   if (c === '#' || c === ' ' || c === 'S') return false;
   if (c === 'D') { const d = L.doors[key(x, y)]; return !d || d.open >= 1; }
+  if (L.props?.[key(x, y)]) return false; // přes nábytek se nechodí
   return true;
+}
+
+export function propAt(L, x, y) { return L.props?.[key(x, y)]; }
+
+// výška, ve které leží předměty na kusu nábytku (-1 = nejsou vidět, zavřená truhla)
+export const PROP_H = { table: 0.45, altar: 0.56, chest: 0.36 };
+export function propItemZ(p) {
+  if (p.type === 'chest') return p.open ? 0.2 : -1;
+  return PROP_H[p.type] ?? 0;
 }
 
 export function monsterAt(L, x, y) {

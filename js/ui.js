@@ -5,8 +5,8 @@ import { SKILLS, SLOT_NAMES, PACK_SIZE, alive, armorOf, load, maxLoad, maxMana, 
 import { ACTIONS, actionsFor, performAction, throwItem } from './combat.js';
 import { POWER, ELEMENT, FORM, SPELLS, castSpell, learnSpells, spellLabel } from './magic.js';
 import { pickAt, VW, VH } from './renderer.js';
-import { clickDecor, setDoor, refreshPlates } from './mechanisms.js';
-import { addFloorItem, takeFloorItem, charAt, isPassable } from './map.js';
+import { clickDecor, clickProp, setDoor, refreshPlates } from './mechanisms.js';
+import { addFloorItem, takeFloorItem, charAt, isPassable, propAt } from './map.js';
 import { DX, DY, key } from './util.js';
 import { sfx } from './audio.js';
 
@@ -198,6 +198,9 @@ function onViewClick(vx, vy) {
   const hit = pickAt(vx, vy);
   const lv = L();
   if (hit && hit.kind === 'decor') { clickDecor(hit.dec); G.dirty = true; return; }
+  // nábytek: klik na něj i na předměty na něm
+  const prop = hit && (hit.kind === 'prop' ? hit.prop : (hit.kind === 'items' || hit.kind === 'floor') && !hit.own ? propAt(lv, hit.x, hit.y) : null);
+  if (prop) { clickProp(prop); return; }
   if (hit && hit.kind === 'door') {
     const d = hit.door;
     if (d.button) { setDoor(d, d.target ? 0 : 1); sfx('click'); }
@@ -484,7 +487,7 @@ export function markExplored() {
     mark(x, y);
     mark(x + DX[(p.dir + 1) & 3], y + DY[(p.dir + 1) & 3]);
     mark(x + DX[(p.dir + 3) & 3], y + DY[(p.dir + 3) & 3]);
-    if (!isPassable(lv, x, y) && charAt(lv, x, y) !== 'D') break;
+    if (!isPassable(lv, x, y) && charAt(lv, x, y) !== 'D' && !propAt(lv, x, y)) break;
     if (charAt(lv, x, y) === 'D' && !isPassable(lv, x, y)) break;
   }
 }

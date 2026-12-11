@@ -166,6 +166,27 @@ function drawWallTextures() {
     c.strokeStyle = 'rgba(200,240,255,0.8)'; c.lineWidth = 1.5;
     for (let i = 0; i < 3; i++) { c.beginPath(); c.arc(32, 32, 8 + i * 8, i, i + 4); c.stroke(); }
   });
+  // oltář: nafialovělý kámen, přední strana s runovým kruhem
+  TEX.altar_stone = makeTex(64, 64, (c, w, h) => stoneBlocks(c, w, h, 71, [104, 96, 114], '#2e2a33', false));
+  TEX.altar_front = makeTex(64, 64, (c, w, h) => {
+    c.drawImage(TEX.altar_stone.canvas, 0, 0);
+    c.strokeStyle = '#c8b8ff'; c.lineWidth = 2;
+    c.beginPath(); c.arc(32, 30, 12, 0, Math.PI * 2); c.stroke();
+    c.beginPath(); c.moveTo(32, 14); c.lineTo(32, 46); c.moveTo(22, 30); c.lineTo(42, 30); c.stroke();
+  });
+  // dřevo na nábytek (stůl, truhla) – vodorovná prkna
+  TEX.wood = makeTex(64, 64, (c, w, h) => {
+    const r = mulberry32(57);
+    c.fillStyle = '#2a1d12'; c.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 16) {
+      const s = 95 + r() * 25;
+      c.fillStyle = `rgb(${s},${s * 0.64},${s * 0.38})`;
+      c.fillRect(0, y + 1, w, 14);
+      c.fillStyle = 'rgba(0,0,0,0.22)';
+      for (let k = 0; k < 6; k++) c.fillRect(r() * w, y + 2 + r() * 11, 8 + r() * 16, 1);
+    }
+    grain(c, w, h, 14, 58);
+  });
   TEX.door = makeTex(64, 64, (c, w, h) => {
     const r = mulberry32(31);
     c.fillStyle = '#2a1d12'; c.fillRect(0, 0, w, h);

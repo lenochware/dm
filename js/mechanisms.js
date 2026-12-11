@@ -3,7 +3,7 @@ import { G, L, msg } from './state.js';
 import { key, rand } from './util.js';
 import { makeItem, ITEMS, itemName } from './items.js';
 import { createMonster } from './monsters.js';
-import { monsterAt, floorItems, addFloorItem } from './map.js';
+import { monsterAt, floorItems, addFloorItem, takeFloorItem } from './map.js';
 import { alive, damageMember, reviveMember } from './party.js';
 import { sfx } from './audio.js';
 
@@ -104,6 +104,57 @@ export function updateDoors() {
     } else d.open = Math.min(d.target, d.open + 0.2);
   }
   for (const dec of Object.values(lv.decor)) if (dec.pressT > 0) dec.pressT--;
+}
+
+// ---------- nábytek: stůl, truhla, oltář ----------
+// Předměty na nábytku (i v truhle) leží v lv.floor na jeho buňce.
+const PROP_TEXT = {
+  table: 'Starý dubový stůl.',
+  chest: 'Okovaná truhla.',
+  altar: 'Kamenný oltář.',
+};
+export function clickProp(prop) {
+  const lv = L();
+  const held = G.held;
+  if (prop.type === 'chest' && !prop.open) {
+    if (prop.lock) {
+      if (held && held.t === prop.lock) { G.held = null; prop.lock = null; sfx('unlock'); msg('Klíč zapadl a zámek truhly cvakl.', 'good'); }
+      else { msg(`Truhla je zamčená. Potřebujete: ${ITEMS[prop.lock].name.toLowerCase()}.`); return; }
+    }
+    prop.open = true; sfx('lever');
+    msg(floorItems(lv, prop.x, prop.y).length ? 'Otevřeli jste truhlu.' : 'Otevřeli jste truhlu. Je prázdná.');
+    G.dirty = true;
+    return;
+  }
+  if (held) {
+    addFloorItem(lv, prop.x, prop.y, held); G.held = null; sfx('drop');
+    if (prop.want && held.t === prop.want && !prop.fired) { prop.fired = true; runActions(lv, prop.actions); }
+    G.dirty = true;
+    return;
+  }
+  const it = takeFloorItem(lv, prop.x, prop.y);
+  if (it) {
+    G.held = it; sfx('pickup');
+    msg('Vzali jste: ' + itemName(it) + '.');
+    if (prop.want && prop.onTake && !floorItems(lv, prop.x, prop.y).some((i) => i.t === prop.want)) runActions(lv, prop.onTake);
+    G.dirty = true;
+    return;
+  }
+  if (prop.type === 'chest') { prop.open = false; sfx('lever'); msg('Zavřeli jste truhlu.'); G.dirty = true; return; }
+  msg(prop.text || PROP_TEXT[prop.type] || '');
+}
+
+// Plynulá vizuální poloha víka truhly (0 = zavřeno, 1 = otevřeno)
+export function animatePropVisuals(dtMs) {
+  const lv = L();
+  if (!lv || !lv.props) return;
+  const step = 2.5 * dtMs / 1000;
+  for (const p of Object.values(lv.props)) {
+    if (p.type !== 'chest') continue;
+    const t = p.open ? 1 : 0;
+    if (p.vis === undefined) p.vis = t;
+    p.vis = p.vis < t ? Math.min(t, p.vis + step) : Math.max(t, p.vis - step);
+  }
 }
 
 // Plynulá vizuální poloha dveří (d.vis) – logika se mění po tickách, obraz každý snímek.
