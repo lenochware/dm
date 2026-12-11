@@ -4,10 +4,13 @@
 // používat jeho mapu objektů (renderer.js běží skrytě na pozadí).
 import * as THREE from './lib/three.module.min.js';
 import { G, L } from './state.js';
-import { DX, DY, key3, opposite } from './util.js';
+import { DX, DY, key, key3, opposite } from './util.js';
 import { TEX, decorTex } from './textures.js';
+import { SPR } from './sprites.js';
+import { iconTex } from './items.js';
+import { MONSTERS } from './monsters.js';
 import { charAt, isOpaqueWall } from './map.js';
-import { decorTexName } from './mechanisms.js';
+import { decorTexName, doorVis } from './mechanisms.js';
 import { floorTexFor, wallTexName } from './renderer.js';
 
 const W3 = 640, H3 = 400;
@@ -28,6 +31,7 @@ let group = null, builtLv = null, builtSig = '';
 const decorMeshes = [];
 const doorMeshes = [];
 const sconceLights = [];
+const projLights = [];
 
 // ---------- inicializace ----------
 export function init3D(canvas) {
@@ -50,6 +54,12 @@ export function init3D(canvas) {
   scene.add(ambient);
   torch = new THREE.PointLight(0xffd8a8, 0, 6, TORCH_DECAY);
   scene.add(torch);
+  // světla letících kouzel – stálý počet, nepoužitá mají intenzitu 0 (bez překompilování shaderů)
+  for (let i = 0; i < 2; i++) {
+    const l = new THREE.PointLight(0xffa040, 0, 3, 1);
+    scene.add(l);
+    projLights.push(l);
+  }
   return true;
 }
 export function has3D() { return !!renderer; }
@@ -240,13 +250,173 @@ export function isAnimating(now = performance.now()) {
   return (view.t0 && now - view.t0 < MOVE_MS) || (view.ty0 && now - view.ty0 < TURN_MS);
 }
 
+// ---------- sprity (nepřátelé, předměty, projektily, efekty) ----------
+// Polohy a velikosti odpovídají softwarovému rendereru, aby klikání na předměty sedělo.
+const pools = { solid: [], glow: [] };
+const usedN = { solid: 0, glow: 0 };
+let spriteCtx = null; // {cx, cz, fx, fz, R, amb}
+
+function getSprite(kind) {
+  const pool = pools[kind];
+  let s = pool[usedN[kind]];
+  if (!s) {
+    const map = texOf(SPR.sparkle.canvas); // výchozí textura, aby materiál měl mapu od začátku
+    const mat = kind === 'glow'
+      ? new THREE.SpriteMaterial({ map, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })
+      : new THREE.SpriteMaterial({ map, alphaTest: 0.5, fog: false });
+    s = new THREE.Sprite(mat);
+    s.center.set(0.5, 0); // kotva dole uprostřed
+    scene.add(s);
+    pool.push(s);
+  }
+  usedN[kind]++;
+  s.visible = true;
+  return s;
+}
+
+// jas podle vzdálenosti – stejný vzorec jako 2D renderer (sRGB násobek)
+function shade(wx, wz) {
+  const c = spriteCtx;
+  const d = (wx - c.cx) * c.fx + (wz - c.cz) * c.fz;
+  return Math.max(c.amb, Math.min(1, (1.15 - d / c.R) * c.flick));
+}
+
+function placeSprite(canvas, wx, wz, size, z, opts = {}) {
+  const glow = !!opts.glow;
+  const s = getSprite(glow ? 'glow' : 'solid');
+  const m = s.material;
+  m.map = texOf(canvas);
+  if (glow || opts.text) m.color.setRGB(1, 1, 1);
+  else {
+    const b = shade(wx, wz);
+    if (opts.hurt) m.color.setRGB(Math.min(1, b * 1.7), b * 0.5, b * 0.5, THREE.SRGBColorSpace);
+    else m.color.setRGB(b, b, b, THREE.SRGBColorSpace);
+  }
+  s.position.set(wx, z, wz);
+  s.scale.set(size * canvas.width / canvas.height, size, 1);
+}
+
+// textury s čísly zásahů
+const textCache = new Map();
+function textCanvas(t) {
+  let c = textCache.get(t);
+  if (!c) {
+    c = document.createElement('canvas');
+    c.width = 64; c.height = 32;
+    const x = c.getContext('2d');
+    x.font = 'bold 22px monospace';
+    x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillStyle = '#000'; x.fillText(t, 34, 18);
+    x.fillStyle = '#ffd84a'; x.fillText(t, 32, 16);
+    textCache.set(t, c);
+  }
+  return c;
+}
+
+// plynulý pohyb nepřátel mezi políčky
+const MON_MOVE_MS = 260;
+const monAnim = new Map();
+function monsterPos(m, now) {
+  let a = monAnim.get(m.id);
+  const tx = m.x + 0.5, tz = m.y + 0.5;
+  if (!a) { a = { fx: tx, fz: tz, tx, tz, t0: 0 }; monAnim.set(m.id, a); }
+  if (a.tx !== tx || a.tz !== tz) {
+    const t = a.t0 ? Math.min(1, (now - a.t0) / MON_MOVE_MS) : 1;
+    const cx = a.fx + (a.tx - a.fx) * t, cz = a.fz + (a.tz - a.fz) * t;
+    if (Math.abs(tx - a.tx) + Math.abs(tz - a.tz) > 1.01) Object.assign(a, { fx: tx, fz: tz, t0: 0 });
+    else Object.assign(a, { fx: cx, fz: cz, t0: now });
+    a.tx = tx; a.tz = tz;
+  }
+  const t = a.t0 ? Math.min(1, (now - a.t0) / MON_MOVE_MS) : 1;
+  return [a.fx + (a.tx - a.fx) * t, a.fz + (a.tz - a.fz) * t];
+}
+
+const PROJ_SPR = { fireball: 'fireball', bolt: 'bolt', force: 'force', ember: 'ember', spore: 'sporecloud' };
+const PROJ_LIGHT = { fireball: 0xff8a30, ember: 0xff7020, bolt: 0x9ac0ff, force: 0xc0a0ff };
+
+function drawSprites(lv, now, alpha) {
+  usedN.solid = usedN.glow = 0;
+  const p = G.party;
+  const dirX = DX[p.dir], dirY = DY[p.dir];
+  const fx0 = p.x + dirX, fy0 = p.y + dirY;
+
+  // předměty na podlaze
+  const R = 7;
+  for (let cy = p.y - R; cy <= p.y + R; cy++) {
+    for (let cx = p.x - R; cx <= p.x + R; cx++) {
+      const items = lv.floor[key(cx, cy)];
+      if (!items || !items.length) continue;
+      const own = cx === p.x && cy === p.y;
+      items.slice(-4).forEach((it, n) => {
+        let ox, oy;
+        if (own) {
+          const lat = (n % 2 ? 0.22 : -0.22) + (n > 1 ? 0.06 : 0);
+          const fwd = 0.25 + (n > 1 ? 0.12 : 0);
+          ox = dirX * fwd + DX[(p.dir + 1) & 3] * lat; oy = dirY * fwd + DY[(p.dir + 1) & 3] * lat;
+        } else {
+          ox = (((it.id * 37) % 60) / 100) - 0.3; oy = (((it.id * 53) % 60) / 100) - 0.3;
+        }
+        placeSprite(iconTex(it).canvas, cx + 0.5 + ox, cy + 0.5 + oy, own ? 0.16 : 0.22, 0);
+      });
+    }
+  }
+
+  // nepřátelé
+  for (const m of lv.monsters) {
+    if (m.hp <= 0) continue;
+    if (Math.abs(m.x - p.x) + Math.abs(m.y - p.y) > 14) continue;
+    const d = MONSTERS[m.t];
+    const tex = m.atkAnim > 0 ? SPR[m.t + '_atk'] : SPR[m.t];
+    const bob = d.z ? Math.sin(now / 200 + m.id) * 0.04 : 0;
+    const [mx, mz] = monsterPos(m, now);
+    placeSprite(tex.canvas, mx, mz, d.size, (d.z || 0) + bob, { hurt: m.hurt > 0, glow: m.t === 'wisp' });
+  }
+
+  // teleporty – jiskření
+  for (const [k, t] of Object.entries(lv.teleports)) {
+    if (!t.active) continue;
+    const [tx, ty] = k.split(',').map(Number);
+    if (Math.abs(tx - p.x) + Math.abs(ty - p.y) > 8) continue;
+    placeSprite(SPR.sparkle.canvas, tx + 0.5, ty + 0.5, 0.9, 0.05 + Math.sin(now / 300) * 0.05, { glow: true });
+  }
+
+  // projektily (+ světlo u prvních dvou kouzel)
+  let li = 0;
+  for (const pr of G.projectiles) {
+    const ix = pr.px + (pr.x - pr.px) * alpha, iz = pr.py + (pr.y - pr.py) * alpha;
+    if (pr.kind === 'item') { placeSprite(iconTex(pr.item).canvas, ix, iz, 0.2, 0.35); continue; }
+    placeSprite(SPR[PROJ_SPR[pr.kind]].canvas, ix, iz, 0.45, 0.28, { glow: pr.kind !== 'spore' });
+    if (li < projLights.length && PROJ_LIGHT[pr.kind]) {
+      const l = projLights[li++];
+      l.color.setHex(PROJ_LIGHT[pr.kind]);
+      l.position.set(ix, 0.5, iz);
+      l.intensity = 2.5;
+    }
+  }
+  for (; li < projLights.length; li++) projLights[li].intensity = 0;
+
+  // efekty a čísla zásahů
+  for (const e of G.effects) {
+    if (e.spr === 'hitnum') {
+      placeSprite(textCanvas(e.text), e.x, e.y, 0.16, 0.55 + (6 - e.ttl) * 0.04, { text: true });
+      continue;
+    }
+    placeSprite(SPR[e.spr].canvas, e.x, e.y, e.size || 0.7, 0.15, { glow: e.spr !== 'sporecloud' });
+  }
+
+  for (const k of ['solid', 'glow']) for (let i = usedN[k]; i < pools[k].length; i++) pools[k][i].visible = false;
+}
+
 // ---------- vykreslení snímku ----------
-export function render3D(light) {
+export function render3D(light, alpha = 1) {
   if (!renderer) return;
   const lv = L();
   if (!lv) return;
   const sig = signature(lv);
-  if (lv !== builtLv || sig !== builtSig) { build(lv); builtLv = lv; builtSig = sig; }
+  if (lv !== builtLv || sig !== builtSig) {
+    if (lv !== builtLv) monAnim.clear();
+    build(lv); builtLv = lv; builtSig = sig;
+  }
   const now = performance.now();
   updateView(now);
 
@@ -261,9 +431,9 @@ export function render3D(light) {
   scene.fog.far = R * 1.15 + 0.7;
 
   for (const dm of doorMeshes) {
-    const d = dm.door;
-    dm.mesh.visible = d.open < 1;
-    dm.mesh.position.y = 0.5 + d.open;
+    const op = doorVis(dm.door);
+    dm.mesh.visible = op < 1;
+    dm.mesh.position.y = 0.5 + op;
   }
   for (const dm of decorMeshes) {
     const name = decorTexName(dm.dec);
@@ -273,6 +443,13 @@ export function render3D(light) {
     }
   }
   for (const s of sconceLights) s.light.intensity = s.dec.state ? 0 : 1.6 * flick;
+
+  const yaw = camera.rotation.y;
+  spriteCtx = {
+    cx: camera.position.x, cz: camera.position.z, fx: -Math.sin(yaw), fz: -Math.cos(yaw),
+    R, amb: lv.ambient, flick: light > 0 ? 1 + Math.sin(now / 90) * 0.015 + Math.sin(now / 37) * 0.01 : 1,
+  };
+  drawSprites(lv, now, alpha);
 
   renderer.render(scene, camera);
 }

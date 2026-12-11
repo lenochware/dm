@@ -6,7 +6,7 @@ import { SPR } from './sprites.js';
 import { iconTex } from './items.js';
 import { MONSTERS } from './monsters.js';
 import { charAt } from './map.js';
-import { decorTexName } from './mechanisms.js';
+import { decorTexName, doorVis } from './mechanisms.js';
 
 export const VW = 320, VH = 200;
 const PLANE = 0.72;       // poloviční šířka promítací roviny (zorné pole ~72°)
@@ -134,13 +134,14 @@ export function render(alpha, light) {
       if (c === '#' || c === ' ' || c === 'S' || c === 'F') { hit = true; break; }
       if (c === 'D') {
         const d = lv.doors[key(mx, my)];
-        if (!d || d.open >= 1) continue;
+        const op = d ? doorVis(d) : 1;
+        if (op >= 1) continue;
         let t, u;
         if (d.ns) { t = (my + 0.5 - py) / rdy; u = px + t * rdx - mx; }
         else { t = (mx + 0.5 - px) / rdx; u = py + t * rdy - my; }
         if (t > 0 && u >= 0 && u < 1) {
-          (layers || (layers = [])).push({ d, t, u, mx, my });
-          if (d.open <= 0 && d.type !== 'iron') break; // plné zavřené dveře
+          (layers || (layers = [])).push({ d, t, u, mx, my, op });
+          if (op <= 0 && d.type !== 'iron') break; // plné zavřené dveře
         }
       }
     }
@@ -170,17 +171,17 @@ export function render(alpha, light) {
     }
     if (layers) {
       for (let li = layers.length - 1; li >= 0; li--) {
-        const { d, t, u, mx: dmx, my: dmy } = layers[li];
+        const { d, t, u, mx: dmx, my: dmy, op } = layers[li];
         const tex = d.type === 'iron' ? TEX.door_iron : d.type === 'rune' ? TEX.door_rune : TEX.door;
         const s = shadeAt(t);
         const lineH = VH / t;
         const top = half - lineH / 2;
-        const vis = 1 - d.open;
+        const vis = 1 - op;
         const y0 = Math.max(0, Math.floor(top)), y1 = Math.min(VH, Math.ceil(top + lineH * vis));
         const tx = (u * 64) | 0;
         const id = (dmx === fx0 && dmy === fy0) ? reg('door', { kind: 'door', door: d }) : 0;
         for (let y = y0; y < y1; y++) {
-          const v = (y - top) / lineH + d.open;
+          const v = (y - top) / lineH + op;
           const c = tex.data[(((v * 64) | 0) & 63) * 64 + tx];
           if ((c >>> 24) < 128) continue;
           const i = y * VW + x;

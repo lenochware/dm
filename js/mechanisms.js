@@ -106,6 +106,21 @@ export function updateDoors() {
   for (const dec of Object.values(lv.decor)) if (dec.pressT > 0) dec.pressT--;
 }
 
+// Plynulá vizuální poloha dveří (d.vis) – logika se mění po tickách, obraz každý snímek.
+// Rychlost odpovídá logice (0,2 za tick = 1,2 za sekundu), takže obraz jede plynule asi o tick pozadu.
+const DOOR_VIS_SPEED = 1.25; // za sekundu
+export function animateDoorVisuals(dtMs) {
+  const lv = L();
+  if (!lv) return;
+  const step = DOOR_VIS_SPEED * dtMs / 1000;
+  for (const d of Object.values(lv.doors)) {
+    if (d.vis === undefined || Math.abs(d.vis - d.open) > 0.45) { d.vis = d.open; continue; }
+    if (d.vis < d.open) d.vis = Math.min(d.open, d.vis + step);
+    else if (d.vis > d.open) d.vis = Math.max(d.open, d.vis - step);
+  }
+}
+export function doorVis(d) { return d.vis ?? d.open; }
+
 // ---------- vstup družiny do buňky ----------
 let changeLevelFn = null;
 export function setChangeLevel(fn) { changeLevelFn = fn; }

@@ -7,7 +7,7 @@ import { fetchLevel, buildLevel, isPassable, monsterAt } from './map.js';
 import { createParty, partySecond, partyLight, alive, maxLoad, load } from './party.js';
 import { updateMonsters } from './monsters.js';
 import { updateProjectiles, updateEffects } from './combat.js';
-import { updateDoors, checkPartyCell, setChangeLevel, monsterMoved, refreshPlates } from './mechanisms.js';
+import { updateDoors, checkPartyCell, setChangeLevel, monsterMoved, refreshPlates, animateDoorVisuals } from './mechanisms.js';
 import { initRenderer, render } from './renderer.js';
 import { init3D, render3D, has3D } from './renderer3d.js';
 import { buildUI, refreshUI, drawMinimap, markExplored, toggleInventory, isInventoryOpen, toggleMap, resetUIState } from './ui.js';
@@ -132,8 +132,10 @@ function frame(now) {
   if (G.started) {
     const light = Math.min(1.2, torchLight + G.magicLight);
     // softwarový renderer běží vždy – v 3D režimu skrytě kvůli mapě klikatelných objektů
-    render(Math.min(1, acc / TICK_MS), light);
-    if (use3D) render3D(light);
+    const alpha = Math.min(1, acc / TICK_MS);
+    animateDoorVisuals(paused ? 0 : dt);
+    render(alpha, light);
+    if (use3D) render3D(light, alpha);
     refreshUI();
     drawMinimap();
     $('#viewwrap').classList.toggle('resting', G.resting);
