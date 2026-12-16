@@ -57,7 +57,8 @@ export function buildLevel(src, index) {
     L.teleports[key(t.x, t.y)] = { id: t.id, to: t.to, active: t.active !== false, sound: t.sound !== false };
     if (t.id) L.ids[t.id] = { kind: 'tele', k: key(t.x, t.y) };
   }
-  for (const s of src.stairs || []) L.stairs[key(s.x, s.y)] = { to: s.to };
+  // dir = směr, kterým se do schodů vchází (nepovinné, jinak se vstup určí podle volného sousedního pole)
+  for (const s of src.stairs || []) L.stairs[key(s.x, s.y)] = { to: s.to, dir: s.dir };
   for (const s of src.secrets || []) {
     L.secrets[key(s.x, s.y)] = { id: s.id, x: s.x, y: s.y };
     if (s.id) L.ids[s.id] = { kind: 'secret', k: key(s.x, s.y) };

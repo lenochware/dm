@@ -2,14 +2,16 @@
 // Jedna buňka mapy = SIZE × SIZE jednotek, zdi jsou HEIGHT vysoké. Osa y míří nahoru,
 // mapa leží v rovině x–z: sloupec mapy je x, řádek mapy je z.
 import { G } from './state.js';
-import { DX, DY, key, opposite } from './util.js';
+import { DX, DY, key, opposite, turnLeft, turnRight } from './util.js';
 import { charAt } from './map.js';
 import { doorVis, decorTexName } from './mechanisms.js';
-import { decorCanvas } from './textures.js';
+import { decorCanvas, plateCanvas } from './textures.js';
 
 export const SIZE = 2;
 export const HEIGHT = 3;
 export const EYE = 1.5;
+const STAIR_HEADROOM = 2.5; // výška chodby nad stupni schodů nahoru
+const STAIR_DROP = 1.6;     // o kolik klesnou schody dolů v rámci svého políčka
 
 export const cellX = (x) => (x + 0.5) * SIZE;
 export const cellZ = (y) => (y + 0.5) * SIZE;
@@ -37,6 +39,12 @@ function decorKey(scene, name) {
     if (!c) return null;
     scene.textures.addCanvas(k, c);
   }
+  return k;
+}
+
+function plateKey(scene, pressed) {
+  const k = pressed ? 'plate_down' : 'plate_up';
+  if (!scene.textures.exists(k)) scene.textures.addCanvas(k, plateCanvas(pressed));
   return k;
 }
 
@@ -72,12 +80,7 @@ export class DungeonView {
 
   destroy() { this.world.destroy(); }
 
-  wallTex(x, y) {
-    const t = this.lv.wallTex || 'wall';
-    // v hradních zdech občas kámen porostlý mechem
-    if (t === 'wall' && ((x * 73856093) ^ (y * 19349663)) % 7 === 0) return 'wall_moss';
-    return t;
-  }
+  wallTex() { return this.lv.wallTex || 'wall'; }
 
   build() {
     const lv = this.lv, w = this.world;
@@ -108,9 +111,12 @@ export class DungeonView {
         else w.addPlane(X, HEIGHT, Z, SIZE, SIZE, ceilTex).setRotation(Math.PI, 0, 0);
 
         if (c === 'P') {
+          // vzhled desky je jen obtisk na podlaze; "look": "none" = neviditelná deska
           const p = lv.plates[key(x, y)];
-          const mesh = w.addBox(X, 0.03, Z, 1.3, 0.06, 1.3, 'stone').setTextureRepeat(0.65, 0.65);
-          this.plates.push({ p, mesh });
+          if (p && p.look !== 'none') {
+            const mesh = w.addDecal(X, 0, Z, 0, 1, 0, 1.4, plateKey(this.scene, p.pressed));
+            this.plates.push({ p, mesh, pressed: p.pressed });
+          }
         } else if (c === 'T') {
           const t = lv.teleports[key(x, y)];
           const light = w.addLight(X, 1.2, Z, 4.5, 0x4a7cff, 1.4);
@@ -135,11 +141,7 @@ export class DungeonView {
     const w = this.world, X = cellX(x), Z = cellZ(y);
     const pit = this.lv.pits[key(x, y)] || { open: true };
     const tex = this.wallTex(x, y);
-    const t = 0.1;
-    w.addBox(X, -HEIGHT / 2, Z - SIZE / 2 - t / 2, SIZE + 2 * t, HEIGHT, t, tex);
-    w.addBox(X, -HEIGHT / 2, Z + SIZE / 2 + t / 2, SIZE + 2 * t, HEIGHT, t, tex);
-    w.addBox(X - SIZE / 2 - t / 2, -HEIGHT / 2, Z, t, HEIGHT, SIZE, tex);
-    w.addBox(X + SIZE / 2 + t / 2, -HEIGHT / 2, Z, t, HEIGHT, SIZE, tex);
+    for (let d = 0; d < 4; d++) this.innerWall(X, Z, d, -HEIGHT, 0, tex);
     w.addPlane(X, -HEIGHT, Z, SIZE, SIZE, this.lv.floorTex || 'floor').setTint(0x202020);
     const lid = w.addPlane(X, 0, Z, SIZE, SIZE, 'ceiling').setTint(0x8a7a6a);
     this.pits.push({ p: pit, lid });
@@ -148,32 +150,77 @@ export class DungeonView {
   // schody: dolů do šachty v podlaze, nahoru do šachty ve stropě; stupně vedou od vstupu
   stairs(x, y, down) {
     const w = this.world, lv = this.lv, X = cellX(x), Z = cellZ(y);
-    let from = 0;
-    for (let d = 0; d < 4; d++) if (!isSolid(charAt(lv, x + DX[d], y + DY[d]))) { from = d; break; }
-    const g = opposite(from); // směr, kterým schody vedou
-    const tex = this.wallTex(x, y);
-    const t = 0.1;
-    const y0 = down ? -HEIGHT : HEIGHT, y1 = down ? 0 : 2 * HEIGHT;
-    const mid = (y0 + y1) / 2;
-    w.addBox(X, mid, Z - SIZE / 2 - t / 2, SIZE + 2 * t, HEIGHT, t, tex);
-    w.addBox(X, mid, Z + SIZE / 2 + t / 2, SIZE + 2 * t, HEIGHT, t, tex);
-    w.addBox(X - SIZE / 2 - t / 2, mid, Z, t, HEIGHT, SIZE, tex);
-    w.addBox(X + SIZE / 2 + t / 2, mid, Z, t, HEIGHT, SIZE, tex);
-    const n = 7, run = SIZE / n, rise = (down ? -1 : 1) * HEIGHT * 0.9 / n;
-    for (let i = 0; i < n; i++) {
-      const top = (i + 1) * rise;
-      const bottom = down ? -HEIGHT : 0;
-      const hgt = Math.abs(top - bottom);
-      // střed stupně v řezu podél směru g
-      const off = -SIZE / 2 + run * (i + 0.5);
-      const sx = X + DX[g] * off, sz = Z + DY[g] * off;
-      const horiz = DX[g] !== 0;
-      w.addBox(sx, (top + bottom) / 2, sz, horiz ? run : SIZE, hgt, horiz ? SIZE : run, 'stone')
-        .setTextureRepeat(1, Math.max(0.3, hgt / SIZE));
+    // g = směr, kterým schody vedou (= kterým se do nich vchází), from = strana vstupu
+    const st = lv.stairs[key(x, y)] || {};
+    let g = st.dir;
+    if (g === undefined) {
+      g = 0;
+      for (let d = 0; d < 4; d++) if (!isSolid(charAt(lv, x + DX[d], y + DY[d]))) { g = opposite(d); break; }
     }
-    // konec šachty mizí ve tmě
-    w.addPlane(X, down ? -HEIGHT : 2 * HEIGHT, Z, SIZE, SIZE, 'stone').setTint(0x101010)
-      .setRotation(down ? 0 : Math.PI, 0, 0);
+    const from = opposite(g);
+    const tex = this.wallTex(x, y);
+    // Schodiště je zapuštěné ve zdi: kromě vstupu je ze všech stran zeď, i když je vedle volné pole.
+    for (let d = 0; d < 4; d++) {
+      if (d !== from && !isSolid(charAt(lv, x + DX[d], y + DY[d]))) this.innerWall(X, Z, d, 0, HEIGHT, tex);
+    }
+    // Když je za schody zeď, schody pokračují ještě jedno políčko pod ní (dolů) nebo nad ní
+    // (nahoru) a mizí ve tmě – hráč tam nevkročí, ale nahoře/dole není vidět slepá zeď.
+    const nx = x + DX[g], ny = y + DY[g];
+    const cells = isSolid(charAt(lv, nx, ny)) ? 2 : 1;
+    const n = 7, total = n * cells, run = SIZE / n;
+    const rise = down ? -STAIR_DROP / n : HEIGHT * 0.9 / n;
+    const horiz = DX[g] !== 0;
+    const shade = (i) => { const k = Math.round(255 * (1 - 0.8 * i / (total - 1))); return (k << 16) | (k << 8) | k; };
+    // stupně: vodorovný nášlap + svislé čelo, každé s vlastní texturou ve správném měřítku
+    for (let i = 0; i < total; i++) {
+      const top = (i + 1) * rise;
+      const off = -SIZE / 2 + run * (i + 0.5);
+      w.addPlane(X + DX[g] * off, top, Z + DY[g] * off, horiz ? run : SIZE, horiz ? SIZE : run, 'stone')
+        .setTextureRepeat(horiz ? run / SIZE : 1, horiz ? 1 : run / SIZE).setTint(shade(i));
+      // čelo stupně je vidět jen u schodů nahoru (u schodů dolů je odvrácené)
+      if (!down) {
+        const e = -SIZE / 2 + run * i;
+        w.addQuad(X + DX[g] * e, top - rise / 2, Z + DY[g] * e, SIZE, rise, 'stone')
+          .setRotation(0, FACE_ROT[from], 0).setTextureRepeat(1, rise / SIZE).setTint(shade(i));
+      }
+    }
+    // každý sloupec (políčko schodů a případně políčko za nimi): boční stěny, u schodů nahoru
+    // strop sledující stupně, na konci tma
+    for (let k = 0; k < cells; k++) {
+      const CX = X + DX[g] * SIZE * k, CZ = Z + DY[g] * SIZE * k;
+      const lowest = rise * n * (k + 1);
+      const lo = down ? lowest : HEIGHT;
+      const hi = down ? 0 : lowest + STAIR_HEADROOM;
+      for (const d of [turnLeft(g), turnRight(g)]) this.innerWall(CX, CZ, d, lo, hi, tex, shade(n * k + n - 1));
+      if (k === cells - 1) {
+        const end = this.innerWall(CX, CZ, g, down ? lo : HEIGHT, hi, tex);
+        end.setTint(0x000000).setLighting(false);
+      }
+    }
+    if (!down) {
+      for (let i = 0; i < total; i++) {
+        const cb = (i + 1) * rise + STAIR_HEADROOM;
+        const off = -SIZE / 2 + run * (i + 0.5);
+        w.addPlane(X + DX[g] * off, cb, Z + DY[g] * off, horiz ? run : SIZE, horiz ? SIZE : run, tex)
+          .setRotation(Math.PI, 0, 0).setTextureRepeat(horiz ? run / SIZE : 1, horiz ? 1 : run / SIZE)
+          .setTint(shade(i));
+      }
+      // nadpraží nad vstupem: od stropu chodby k prvnímu stupni stropu schodiště
+      const cb0 = rise + STAIR_HEADROOM;
+      if (cb0 < HEIGHT) {
+        w.addQuad(X - DX[g] * SIZE / 2, (cb0 + HEIGHT) / 2, Z - DY[g] * SIZE / 2, SIZE, HEIGHT - cb0, tex)
+          .setRotation(0, FACE_ROT[from], 0).setTextureRepeat(1, (HEIGHT - cb0) / SIZE);
+      }
+    }
+  }
+
+  // stěna na straně d políčka se středem (X, Z), otočená dovnitř políčka, od výšky lo do hi;
+  // plochá stěna uvnitř políčka nepřekrývá podlahu sousedů, takže na okrajích nebliká
+  innerWall(X, Z, d, lo, hi, tex, tint) {
+    const q = this.world.addQuad(X + DX[d] * SIZE / 2, (lo + hi) / 2, Z + DY[d] * SIZE / 2, SIZE, hi - lo, tex)
+      .setRotation(0, FACE_ROT[opposite(d)], 0).setTextureRepeat(1, (hi - lo) / SIZE);
+    if (tint !== undefined) q.setTint(tint);
+    return q;
   }
 
   door(x, y) {
@@ -328,11 +375,12 @@ export class DungeonView {
 
   update(time, delta) {
     const lv = this.lv;
-    const k = Math.min(1, delta / 70);
     for (const o of this.doors) o.leaf.y = HEIGHT / 2 + doorVis(o.d) * (HEIGHT - 0.1);
     for (const s of this.secrets) s.mesh.setVisible(lv.grid[s.y][s.x] === 'S');
     for (const p of this.pits) p.lid.setVisible(!p.p.open);
-    for (const p of this.plates) p.mesh.y += ((p.p.pressed ? 0.0 : 0.03) - p.mesh.y) * k;
+    for (const p of this.plates) {
+      if (p.pressed !== p.p.pressed) { p.pressed = p.p.pressed; p.mesh.setTexture(plateKey(this.scene, p.pressed)); }
+    }
     for (const l of this.levers) l.pivot.rotationX += (this.leverAngle(l.dec) - l.pivot.rotationX) * Math.min(1, delta / 90);
     for (const b of this.buttons) b.knob.z = b.dec.pressT > 0 ? 0.035 : 0.06;
     for (const q of this.quads) {

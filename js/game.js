@@ -17,7 +17,15 @@ import { Hud, markExplored } from './hud.js';
 export const LOOK_BUTTON = 1;
 
 const LEVEL_FILES = ['data/levels/level1.json', 'data/levels/level2.json'];
-const STEP_MS = 230, STEP_SLOW_MS = 460, TURN_MS = 190, BUMP_MS = 170;
+// Pohyb kamery: nejvyšší rychlost (jednotky/s, 1 políčko = 2) a zrychlení, totéž pro otáčení
+// (rad/s). Další krok smí začít, když do cíle zbývá NEXT_STEP_DIST – to je víc, než je brzdná
+// dráha (v² / 2a ≈ 0,5), takže při držené klávese kamera vůbec nebrzdí a jde stálou rychlostí.
+const WALK_SPEED = 8, WALK_SPEED_SLOW = 4, WALK_ACC = 65;
+const TURN_SPEED = 9, TURN_ACC = 90;
+const NEXT_STEP_DIST = 0.6, NEXT_TURN_ANGLE = 0.3;
+// Držená klávesa opakuje pohyb až po REPEAT_DELAY ms (krátký stisk = vždy jen jeden krok).
+// Po nárazu do zdi se další pohyb přijme až po BUMP_COOLDOWN ms.
+const REPEAT_DELAY = 300, BUMP_SPEED = 3.2, BUMP_COOLDOWN = 350;
 const LOOK_MAX_YAW = 2.0, LOOK_MAX_PITCH = 0.75;
 const CAM_BACK = 0.55;
 
@@ -36,6 +44,26 @@ const TEX_FALLBACK = {
 };
 
 let levelSrc = [];
+
+// směr pohledu 0–3 z (neomezeného) úhlu kamery
+const yawDir = (y) => ((Math.round(-y / (Math.PI / 2)) % 4) + 4) % 4;
+
+// Jeden krok pohybu k cíli s omezenou rychlostí a zrychlením (vektor libovolné délky,
+// pro polohu [x, z], pro otáčení [úhel]). Rychlost se drží tak, aby se v cíli přesně zastavila.
+function approach(pos, vel, target, vmax, acc, dt) {
+  const n = pos.length;
+  const d = target.map((t, i) => t - pos[i]);
+  const dist = Math.hypot(...d);
+  const want = Math.min(vmax, Math.sqrt(2 * acc * dist));
+  const dv = d.map((di, i) => (dist > 1e-6 ? di / dist * want : 0) - vel[i]);
+  const dvLen = Math.hypot(...dv), maxDv = acc * dt;
+  const k = dvLen > maxDv ? maxDv / dvLen : 1;
+  const v = vel.map((vi, i) => vi + dv[i] * k);
+  // jedeme k cíli a v tomto snímku bychom ho dosáhli nebo přejeli: zastavit přesně v cíli
+  const toward = v.reduce((s, vi, i) => s + vi * d[i], 0) > 0;
+  if ((dist < 1e-4 && Math.hypot(...v) < 0.05) || (toward && Math.hypot(...v) * dt >= dist)) return [target.slice(), new Array(n).fill(0)];
+  return [pos.map((pi, i) => pi + v[i] * dt), v];
+}
 
 function copyCanvas(src) {
   const c = document.createElement('canvas');
@@ -87,8 +115,9 @@ class DungeonScene extends Phaser.Scene {
     this.view = null;
     this.acc = 0;
     this.paused = true;
-    this.cam = { x: 0, z: 0, yaw: 0, bob: 0 };
-    this.anim = null;
+    this.cam = {};          // poloha kamery, cíl, rychlosti (nastaví snapCamera)
+    this.pendingArrive = false;
+    this.bumpUntil = 0;
     this.queued = null;
     this.look = { yaw: 0, pitch: 0, drag: false, lx: 0, ly: 0 };
 
@@ -138,9 +167,9 @@ class DungeonScene extends Phaser.Scene {
 
   snapCamera() {
     const p = G.party;
-    this.anim = null;
-    this.cam.x = cellX(p.x); this.cam.z = cellZ(p.y);
-    this.cam.yaw = dirYaw(p.dir); this.cam.bob = 0;
+    const x = cellX(p.x), z = cellZ(p.y), yaw = dirYaw(p.dir);
+    Object.assign(this.cam, { x, z, yaw, tx: x, tz: z, tyaw: yaw, vx: 0, vz: 0, vyaw: 0, speed: WALK_SPEED });
+    this.pendingArrive = false;
   }
 
   changeLevel(idx, x, y, dir, fell) {
@@ -266,29 +295,37 @@ class DungeonScene extends Phaser.Scene {
   }
 
   // ---------- pohyb ----------
-  animProgress(time) { return this.anim ? Math.min(1, (time - this.anim.t0) / this.anim.dur) : 1; }
-
-  handleKeys(time) {
-    if (this.paused || G.over || G.won) { this.queued = null; return; }
-    if (this.anim && this.animProgress(time) < 0.8) return;
-    let act = this.queued;
-    this.queued = null;
-    if (!act && !this.anim) {
-      // držená klávesa opakuje pohyb
-      for (const [a, ks] of this.moveKeys) if (ks.some((k) => k.isDown)) { act = a; break; }
-    }
-    if (!act) return;
-    if (this.anim) this.finishAnim();
-    this.doAction(act, time);
+  // Logická poloha hrdiny se mění hned, kamera k ní dojíždí s omezeným zrychlením:
+  // plynule se rozjede i zabrzdí, a když klávesa zůstane držená, další krok začne ještě
+  // před brzděním, takže chůze jde stálou rychlostí bez škubnutí.
+  moveReady() {
+    const c = this.cam;
+    if (performance.now() < this.bumpUntil) return false;
+    return Math.hypot(c.tx - c.x, c.tz - c.z) < NEXT_STEP_DIST && Math.abs(c.tyaw - c.yaw) < NEXT_TURN_ANGLE;
   }
 
-  doAction(act, time) {
-    const p = G.party;
+  handleKeys() {
+    if (this.paused || G.over || G.won) { this.queued = null; return; }
+    if (!this.moveReady()) return;
+    let act = this.queued;
+    this.queued = null;
+    if (!act) {
+      // držená klávesa opakuje pohyb (až když je držená déle než krátký stisk)
+      const now = performance.now();
+      for (const [a, ks] of this.moveKeys) {
+        if (ks.some((k) => k.isDown && now - k.timeDown > REPEAT_DELAY)) { act = a; break; }
+      }
+    }
+    if (act) this.doAction(act);
+  }
+
+  doAction(act) {
+    const p = G.party, c = this.cam;
     if (G.levels[G.li] !== this.view.lv) return;
+    if (this.pendingArrive) { this.pendingArrive = false; this.arrived(); if (G.levels[G.li] !== this.view.lv) return; }
     if (act === 'turnL' || act === 'turnR') {
       p.dir = act === 'turnL' ? turnLeft(p.dir) : turnRight(p.dir);
-      const to = this.cam.yaw + (act === 'turnL' ? 1 : -1) * Math.PI / 2;
-      this.startAnim(time, TURN_MS, { yaw: to });
+      c.tyaw += (act === 'turnL' ? 1 : -1) * Math.PI / 2;
       markExplored();
       return;
     }
@@ -296,51 +333,30 @@ class DungeonScene extends Phaser.Scene {
     const nx = p.x + DX[dir], ny = p.y + DY[dir];
     G.resting = false;
     if (!isPassable(L(), nx, ny) || monsterAt(L(), nx, ny)) {
+      // náraz: krátké postrčení směrem ke zdi, kamera se pak sama vrátí
       sfx('bump');
-      this.startAnim(time, BUMP_MS, { bumpX: DX[dir] * 0.25, bumpZ: DY[dir] * 0.25 });
+      c.vx = DX[dir] * BUMP_SPEED; c.vz = DY[dir] * BUMP_SPEED;
+      this.bumpUntil = performance.now() + BUMP_COOLDOWN;
       return;
     }
     const overloaded = alive().some((m) => load(m) > maxLoad(m));
     p.x = nx; p.y = ny;
     sfx('step');
     for (const m of alive()) m.st = Math.max(0, m.st - (overloaded ? 0.6 : 0.08));
-    this.startAnim(time, overloaded ? STEP_SLOW_MS : STEP_MS, { x: cellX(nx), z: cellZ(ny) }, () => this.arrived());
+    c.tx = cellX(nx); c.tz = cellZ(ny);
+    c.speed = overloaded ? WALK_SPEED_SLOW : WALK_SPEED;
+    this.pendingArrive = true;
     markExplored();
   }
 
-  startAnim(time, dur, to, onEnd) {
-    const c = this.cam;
-    this.anim = {
-      t0: time, dur, onEnd,
-      fx: c.x, fz: c.z, fyaw: c.yaw,
-      tx: to.x ?? c.x, tz: to.z ?? c.z, tyaw: to.yaw ?? c.yaw,
-      bumpX: to.bumpX || 0, bumpZ: to.bumpZ || 0, step: to.x !== undefined,
-    };
-  }
-
-  updateAnim(time) {
-    const a = this.anim;
-    if (!a) return;
-    const t = this.animProgress(time);
-    const e = t * t * (3 - 2 * t);
-    const c = this.cam;
-    c.x = a.fx + (a.tx - a.fx) * e;
-    c.z = a.fz + (a.tz - a.fz) * e;
-    c.yaw = a.fyaw + (a.tyaw - a.fyaw) * e;
-    if (a.bumpX || a.bumpZ) {
-      const b = Math.sin(t * Math.PI);
-      c.x += a.bumpX * b; c.z += a.bumpZ * b;
+  updateCamera(delta) {
+    const c = this.cam, s = Math.min(delta, 100) / 1000;
+    [[c.x, c.z], [c.vx, c.vz]] = approach([c.x, c.z], [c.vx, c.vz], [c.tx, c.tz], c.speed, WALK_ACC, s);
+    [[c.yaw], [c.vyaw]] = approach([c.yaw], [c.vyaw], [c.tyaw], TURN_SPEED, TURN_ACC, s);
+    if (this.pendingArrive && Math.hypot(c.tx - c.x, c.tz - c.z) < NEXT_STEP_DIST) {
+      this.pendingArrive = false;
+      this.arrived();
     }
-    c.bob = a.step ? -Math.sin(t * Math.PI) * 0.05 : 0;
-    if (t >= 1) this.finishAnim();
-  }
-
-  finishAnim() {
-    const a = this.anim;
-    if (!a) return;
-    Object.assign(this.cam, { x: a.tx, z: a.tz, yaw: a.tyaw, bob: 0 });
-    this.anim = null;
-    if (a.onEnd) a.onEnd();
   }
 
   // hrdina došel do nové buňky: jámy, teleporty, schody, desky, nápisy
@@ -349,7 +365,7 @@ class DungeonScene extends Phaser.Scene {
     checkPartyCell();
     if (G.li !== before) return; // jiné patro – pohled se už přestavěl
     const p = G.party;
-    if (cellX(p.x) !== this.cam.x || cellZ(p.y) !== this.cam.z) {
+    if (cellX(p.x) !== this.cam.tx || cellZ(p.y) !== this.cam.tz || p.dir !== yawDir(this.cam.tyaw)) {
       // teleport v rámci patra
       this.snapCamera();
       this.cameras.main.fadeIn(300, 20, 40, 90);
@@ -381,8 +397,8 @@ class DungeonScene extends Phaser.Scene {
       while (this.acc >= TICK_MS) { this.acc -= TICK_MS; this.tick(); }
     }
     animateDoorVisuals(running ? delta : 0);
-    this.handleKeys(time);
-    this.updateAnim(time);
+    this.updateCamera(delta);
+    this.handleKeys();
 
     // rozhlížení se po puštění tlačítka plynule vrací do směru chůze
     const l = this.look;
@@ -395,7 +411,7 @@ class DungeonScene extends Phaser.Scene {
     const c = this.cam;
     // kamera stojí kousek za středem buňky, aby zeď přímo před hrdinou nezabrala celý obraz
     const bx = Math.sin(c.yaw) * CAM_BACK, bz = Math.cos(c.yaw) * CAM_BACK;
-    this.view.setCamera(c.x + bx, EYE + c.bob, c.z + bz, c.yaw + l.yaw, l.pitch);
+    this.view.setCamera(c.x + bx, EYE, c.z + bz, c.yaw + l.yaw, l.pitch);
     this.view.update(time, delta);
     this.hud.update(time, this.paused);
 
@@ -420,7 +436,9 @@ async function boot() {
     parent: 'game',
     backgroundColor: '#000000',
     render: { mipmapFilter: 'LINEAR_MIPMAP_LINEAR' },
-    scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
+    // na celou obrazovku jde přímo #game (jinak Phaser obalí plátno vlastním divem a jeho
+    // rodič zůstane 800×600, takže obraz se nezvětší); CSS #game:fullscreen ho roztáhne
+    scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH, fullscreenTarget: 'game' },
     scene: DungeonScene,
   });
 }

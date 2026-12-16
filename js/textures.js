@@ -324,6 +324,26 @@ export function decorCanvas(name, size = 256) {
   return c;
 }
 
+// Tlaková deska jako obtisk na podlahu: jen spára a zkosená hrana kolem čtverce, vnitřek je
+// průhledný, takže podlaha pod ní plynule pokračuje. Stisknutá deska má stín obráceně a je o
+// něco tmavší, jako by se propadla.
+export function plateCanvas(pressed, size = 256) {
+  const c = canvas(size, size);
+  const x = c.getContext('2d');
+  const s = size / 64;
+  x.scale(s, s);
+  const a = 4, b = 60, w = b - a; // vnější okraj spáry
+  x.fillStyle = 'rgba(8,6,4,0.85)';
+  x.fillRect(a, a, w, 3); x.fillRect(a, b - 3, w, 3); x.fillRect(a, a, 3, w); x.fillRect(b - 3, a, 3, w);
+  const light = pressed ? 'rgba(0,0,0,0.45)' : 'rgba(255,240,210,0.28)';
+  const dark = pressed ? 'rgba(255,240,210,0.18)' : 'rgba(0,0,0,0.4)';
+  const i = a + 3, j = b - 3, iw = j - i;
+  x.fillStyle = light; x.fillRect(i, i, iw, 2); x.fillRect(i, i, 2, iw);
+  x.fillStyle = dark; x.fillRect(i, j - 2, iw, 2); x.fillRect(j - 2, i, 2, iw);
+  if (pressed) { x.fillStyle = 'rgba(0,0,0,0.22)'; x.fillRect(i + 2, i + 2, iw - 4, iw - 4); }
+  return c;
+}
+
 // Výsledná textura zdi s dekorací. Má 64×64 verzi pro 2D renderer a u bitmapových zdí
 // i .hires verzi pro 3D (bitmapová zeď v plném rozlišení + dekorace zvětšená přes ni).
 export function decorTex(wallName, decor) {
