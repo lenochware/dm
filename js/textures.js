@@ -312,6 +312,18 @@ function lever(c, up) {
   c.fillStyle = '#b02a20'; c.beginPath(); c.arc(32, up ? 19 : 55, 3.5, 0, Math.PI * 2); c.fill();
 }
 
+// Samotná dekorace na průhledném pozadí, v libovolném rozlišení (kreslí se vektorově,
+// takže zůstane ostrá). Pro 3D pohled ve Phaseru. Vrací null pro neznámou dekoraci.
+export function decorCanvas(name, size = 256) {
+  const draw = DECOR_DRAW[name];
+  if (!draw) return null;
+  const c = canvas(size, size);
+  const x = c.getContext('2d');
+  x.scale(size / 64, size / 64);
+  draw(x);
+  return c;
+}
+
 // Výsledná textura zdi s dekorací. Má 64×64 verzi pro 2D renderer a u bitmapových zdí
 // i .hires verzi pro 3D (bitmapová zeď v plném rozlišení + dekorace zvětšená přes ni).
 export function decorTex(wallName, decor) {

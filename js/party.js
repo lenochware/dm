@@ -56,6 +56,19 @@ export function createParty(x, y, dir) {
   };
 }
 
+// Prototyp ve Phaseru: jediný univerzální hrdina bez povolání, dovednosti rostou používáním.
+// Zatím má stejnou strukturu jako družina (members s jedním členem), aby fungovala stávající logika.
+export function createHero(x, y, dir) {
+  return {
+    x, y, dir, moveCd: 0,
+    members: [
+      member({ name: 'Poutník', cls: 'Poutník', str: 13, dex: 13, wis: 13, vit: 13, hp: 55, st: 60, mana: 14,
+        skills: { boj: 1, strelba: 1, magie: 1, vira: 1 },
+        face: { skin: '#c8946a', hair: '#4a3020', beard: true, eyes: '#5a7a8a' } }),
+    ],
+  };
+}
+
 export function alive() { return G.party.members.filter((m) => !m.dead); }
 export function skillLevel(m, s) { return levelFromXp(m.skills[s]); }
 

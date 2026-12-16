@@ -1,5 +1,18 @@
 # Bitmapové textury
 
+## Prototyp ve Phaseru (větev `phaser`)
+
+Phaser verze (`index.html`, `js/game.js`) načítá textury ze složky `textures/phaser-examples/`.
+Jsou to **dočasné zástupné textury** z ukázek Phaseru (repozitář phaserjs/examples,
+`public/assets/textures/retro-256` a `particles/flares`). Slouží jen k místnímu experimentování,
+licence u nich uvedená není, a proto jsou v `.gitignore` a **nesmí se šířit ani commitovat**.
+Před jakýmkoli zveřejněním je nahradíme vlastními nebo CC0 texturami.
+
+Když složka chybí, hra použije procedurální textury (vyzkoušíte přes `index.html?proc`).
+Přiřazení názvů k souborům je v `TEX_FILES` v `js/game.js`.
+
+## Původní verze (manifest)
+
 Hra kreslí všechny textury kódem. Libovolnou z nich lze nahradit obrázkem: soubor uložte
 do této složky a zapište ho do `manifest.json`. Co v manifestu není (nebo se nenačte),
 zůstane procedurální, takže textury můžete nahrazovat postupně.

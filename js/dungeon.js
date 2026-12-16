@@ -1,0 +1,375 @@
+// 3D pohled na patro postavený z Phaser World3D (prototyp)
+// Jedna buňka mapy = SIZE × SIZE jednotek, zdi jsou HEIGHT vysoké. Osa y míří nahoru,
+// mapa leží v rovině x–z: sloupec mapy je x, řádek mapy je z.
+import { G } from './state.js';
+import { DX, DY, key, opposite } from './util.js';
+import { charAt } from './map.js';
+import { doorVis, decorTexName } from './mechanisms.js';
+import { decorCanvas } from './textures.js';
+
+export const SIZE = 2;
+export const HEIGHT = 3;
+export const EYE = 1.5;
+
+export const cellX = (x) => (x + 0.5) * SIZE;
+export const cellZ = (y) => (y + 0.5) * SIZE;
+// otočení objektu kolem osy y tak, aby jeho lokální +z mířilo ze zdi směrem f (0 = sever …)
+const FACE_ROT = [Math.PI, Math.PI / 2, 0, -Math.PI / 2];
+// úhel kamery pro směr pohledu (kamera hledí po -z, kladné otočení = doleva)
+export const dirYaw = (d) => -d * Math.PI / 2;
+
+const isSolid = (c) => c === '#' || c === ' ';
+const DOOR_TEX = { wood: 'door', iron: 'door_iron', rune: 'door_rune' };
+// dekorace, které mají vlastní 3D model (ostatní jsou obrázek na zdi)
+const MODELLED = new Set(['lever', 'button', 'firebowl']);
+
+function hexColor(s, def) {
+  if (typeof s === 'number') return s;
+  if (typeof s === 'string' && /^#?[0-9a-f]{6}$/i.test(s)) return parseInt(s.replace('#', ''), 16);
+  return def;
+}
+
+// textura dekorace jako Phaser textura (vytvoří se při prvním použití)
+function decorKey(scene, name) {
+  const k = 'decor_' + name;
+  if (!scene.textures.exists(k)) {
+    const c = decorCanvas(name, 256);
+    if (!c) return null;
+    scene.textures.addCanvas(k, c);
+  }
+  return k;
+}
+
+// data pro klikání: zapíše se do sítě i všech jejích potomků
+function tag(mesh, data) {
+  mesh.data = data;
+  if (mesh.children) for (const ch of mesh.children) tag(ch, data);
+  return mesh;
+}
+
+export class DungeonView {
+  constructor(scene, lv) {
+    this.scene = scene;
+    this.lv = lv;
+    const lt = lv.lighting || {};
+    // svět se kreslí ve dvojnásobném rozlišení a zmenší se (ostřejší hrany)
+    const w = this.world = scene.add.world3D(400, 300, 1600, 1200).setScale(0.5).setDepth(0);
+    w.setBackgroundColor(hexColor(lt.background, 0x050407));
+    w.setAmbientColor(hexColor(lt.ambient, 0x2e2c34));
+    w.setFog(hexColor(lt.fog, 0x050407), lt.fogNear ?? 6, lt.fogFar ?? 26);
+    try { w.setTiledLights(); } catch (e) { console.warn('Dlaždicová světla nejsou k dispozici', e); }
+    w.camera.setPerspective(70, 0.05, 80);
+
+    this.doors = []; this.secrets = []; this.pits = []; this.plates = [];
+    this.levers = []; this.buttons = []; this.quads = []; this.flames = []; this.teles = [];
+    this.fireTime = 0; this.sparkTime = 0;
+
+    this.build();
+    this.makeParticles();
+    // slabé světlo kolem hrdiny (bez něj by byla tma až do ruky); kouzlo Světlo ho zesílí
+    this.heroLight = w.addLight(0, 2, 0, 6, 0x9aa6c8, 0.45);
+  }
+
+  destroy() { this.world.destroy(); }
+
+  wallTex(x, y) {
+    const t = this.lv.wallTex || 'wall';
+    // v hradních zdech občas kámen porostlý mechem
+    if (t === 'wall' && ((x * 73856093) ^ (y * 19349663)) % 7 === 0) return 'wall_moss';
+    return t;
+  }
+
+  build() {
+    const lv = this.lv, w = this.world;
+    const floorTex = lv.floorTex || 'floor';
+    const ceilTex = lv.ceilTex || 'ceiling';
+    const open = (x, y) => !isSolid(charAt(lv, x, y));
+
+    for (let y = 0; y < lv.h; y++) {
+      for (let x = 0; x < lv.w; x++) {
+        const c = charAt(lv, x, y);
+        const X = cellX(x), Z = cellZ(y);
+        if (isSolid(c)) {
+          // zeď stačí tam, kde na ni jde odněkud vidět
+          if ([0, 1, 2, 3].some((d) => open(x + DX[d], y + DY[d]))) this.wallBox(x, y);
+          continue;
+        }
+        if (c === 'S' || c === 'F') {
+          // tajná zeď (zmizí, když ji mechanismus otevře) a falešná zeď (dá se jí projít)
+          const mesh = this.wallBox(x, y);
+          if (c === 'S') this.secrets.push({ x, y, mesh });
+        }
+        // podlaha
+        if (c === 'O') this.pit(x, y);
+        else if (c === '>') this.stairs(x, y, true);
+        else w.addPlane(X, 0, Z, SIZE, SIZE, floorTex);
+        // strop
+        if (c === '<') this.stairs(x, y, false);
+        else w.addPlane(X, HEIGHT, Z, SIZE, SIZE, ceilTex).setRotation(Math.PI, 0, 0);
+
+        if (c === 'P') {
+          const p = lv.plates[key(x, y)];
+          const mesh = w.addBox(X, 0.03, Z, 1.3, 0.06, 1.3, 'stone').setTextureRepeat(0.65, 0.65);
+          this.plates.push({ p, mesh });
+        } else if (c === 'T') {
+          const t = lv.teleports[key(x, y)];
+          const light = w.addLight(X, 1.2, Z, 4.5, 0x4a7cff, 1.4);
+          this.teles.push({ t, x: X, z: Z, light });
+        } else if (c === 'D') {
+          this.door(x, y);
+        }
+        const prop = lv.props[key(x, y)];
+        if (prop) this.prop(prop, X, Z);
+      }
+    }
+    for (const dec of Object.values(lv.decor)) this.decor(dec);
+  }
+
+  wallBox(x, y) {
+    return this.world.addBox(cellX(x), HEIGHT / 2, cellZ(y), SIZE, HEIGHT, SIZE, this.wallTex(x, y))
+      .setTextureRepeat(1, HEIGHT / SIZE);
+  }
+
+  // otevřená jáma: šachta dolů a tma; zavřená: poklop v úrovni podlahy
+  pit(x, y) {
+    const w = this.world, X = cellX(x), Z = cellZ(y);
+    const pit = this.lv.pits[key(x, y)] || { open: true };
+    const tex = this.wallTex(x, y);
+    const t = 0.1;
+    w.addBox(X, -HEIGHT / 2, Z - SIZE / 2 - t / 2, SIZE + 2 * t, HEIGHT, t, tex);
+    w.addBox(X, -HEIGHT / 2, Z + SIZE / 2 + t / 2, SIZE + 2 * t, HEIGHT, t, tex);
+    w.addBox(X - SIZE / 2 - t / 2, -HEIGHT / 2, Z, t, HEIGHT, SIZE, tex);
+    w.addBox(X + SIZE / 2 + t / 2, -HEIGHT / 2, Z, t, HEIGHT, SIZE, tex);
+    w.addPlane(X, -HEIGHT, Z, SIZE, SIZE, this.lv.floorTex || 'floor').setTint(0x202020);
+    const lid = w.addPlane(X, 0, Z, SIZE, SIZE, 'ceiling').setTint(0x8a7a6a);
+    this.pits.push({ p: pit, lid });
+  }
+
+  // schody: dolů do šachty v podlaze, nahoru do šachty ve stropě; stupně vedou od vstupu
+  stairs(x, y, down) {
+    const w = this.world, lv = this.lv, X = cellX(x), Z = cellZ(y);
+    let from = 0;
+    for (let d = 0; d < 4; d++) if (!isSolid(charAt(lv, x + DX[d], y + DY[d]))) { from = d; break; }
+    const g = opposite(from); // směr, kterým schody vedou
+    const tex = this.wallTex(x, y);
+    const t = 0.1;
+    const y0 = down ? -HEIGHT : HEIGHT, y1 = down ? 0 : 2 * HEIGHT;
+    const mid = (y0 + y1) / 2;
+    w.addBox(X, mid, Z - SIZE / 2 - t / 2, SIZE + 2 * t, HEIGHT, t, tex);
+    w.addBox(X, mid, Z + SIZE / 2 + t / 2, SIZE + 2 * t, HEIGHT, t, tex);
+    w.addBox(X - SIZE / 2 - t / 2, mid, Z, t, HEIGHT, SIZE, tex);
+    w.addBox(X + SIZE / 2 + t / 2, mid, Z, t, HEIGHT, SIZE, tex);
+    const n = 7, run = SIZE / n, rise = (down ? -1 : 1) * HEIGHT * 0.9 / n;
+    for (let i = 0; i < n; i++) {
+      const top = (i + 1) * rise;
+      const bottom = down ? -HEIGHT : 0;
+      const hgt = Math.abs(top - bottom);
+      // střed stupně v řezu podél směru g
+      const off = -SIZE / 2 + run * (i + 0.5);
+      const sx = X + DX[g] * off, sz = Z + DY[g] * off;
+      const horiz = DX[g] !== 0;
+      w.addBox(sx, (top + bottom) / 2, sz, horiz ? run : SIZE, hgt, horiz ? SIZE : run, 'stone')
+        .setTextureRepeat(1, Math.max(0.3, hgt / SIZE));
+    }
+    // konec šachty mizí ve tmě
+    w.addPlane(X, down ? -HEIGHT : 2 * HEIGHT, Z, SIZE, SIZE, 'stone').setTint(0x101010)
+      .setRotation(down ? 0 : Math.PI, 0, 0);
+  }
+
+  door(x, y) {
+    const w = this.world, lv = this.lv;
+    const d = lv.doors[key(x, y)];
+    const box = w.addContainer(cellX(x), 0, cellZ(y));
+    // dveře přehrazují chodbu: d.ns = zdi na východě i západě, dveře tedy leží podél osy x
+    box.rotationY = d.ns ? 0 : Math.PI / 2;
+    const post = 0.2, thick = SIZE * 0.3;
+    const wallTex = this.wallTex(x, y);
+    const leaf = w.addBox(0, HEIGHT / 2, 0, SIZE - 2 * post, HEIGHT, thick, DOOR_TEX[d.type] || 'door');
+    const left = w.addBox(-SIZE / 2 + post / 2, HEIGHT / 2, 0, post, HEIGHT, thick + 0.16, wallTex).setTextureRepeat(0.1, HEIGHT / SIZE);
+    const right = w.addBox(SIZE / 2 - post / 2, HEIGHT / 2, 0, post, HEIGHT, thick + 0.16, wallTex).setTextureRepeat(0.1, HEIGHT / SIZE);
+    box.add([leaf, left, right]);
+    tag(leaf, { kind: 'door', d });
+    if (d.button) {
+      // tlačítko na zárubni z obou stran
+      for (const s of [1, -1]) {
+        const b = w.addCylinder(SIZE / 2 - post / 2, 1.3, s * ((thick + 0.16) / 2 + 0.03), 0.06, 0.06, null, null, 12)
+          .setRotation(Math.PI / 2, 0, 0).setTint(0xc09848);
+        box.add(b);
+        tag(b, { kind: 'doorbtn', d });
+      }
+    }
+    this.doors.push({ d, leaf });
+  }
+
+  // kus nábytku uprostřed buňky
+  prop(prop, X, Z) {
+    const w = this.world;
+    const data = { kind: 'prop', prop };
+    if (prop.type === 'brazier') {
+      // pánev na noze, jako v ukázce Phaseru
+      tag(w.addCylinder(X, 0.45, Z, 0.12, 0.9, 'rust', null, 8), data);
+      tag(w.addCone(X, 1, Z, 0.32, 0.3, 'rust', null, 12).setRotation(Math.PI, 0, 0), data);
+      this.addFlame(X, 1.15, Z, X, 1.7, Z, 9, 1.8, 4);
+    } else if (prop.type === 'table') {
+      const c = w.addContainer(X, 0, Z);
+      c.add(w.addBox(0, 0.86, 0, 1.4, 0.08, 1.0, 'ceiling'));
+      for (const [lx, lz] of [[-0.6, -0.4], [0.6, -0.4], [-0.6, 0.4], [0.6, 0.4]]) c.add(w.addBox(lx, 0.41, lz, 0.08, 0.82, 0.08, 'ceiling'));
+      c.rotationY = FACE_ROT[prop.dir ?? 2];
+      tag(c, data);
+    } else if (prop.type === 'chest') {
+      const c = w.addContainer(X, 0, Z);
+      c.add(w.addBox(0, 0.3, 0, 1.1, 0.6, 0.7, 'ceiling'));
+      c.add(w.addBox(0, 0.66, 0, 1.12, 0.12, 0.72, 'rust'));
+      c.rotationY = FACE_ROT[prop.dir ?? 2];
+      tag(c, data);
+    } else if (prop.type === 'altar') {
+      const c = w.addContainer(X, 0, Z);
+      c.add(w.addBox(0, 0.5, 0, 1.3, 1.0, 0.9, 'marble'));
+      c.add(w.addBox(0, 1.06, 0, 1.45, 0.12, 1.05, 'marble'));
+      tag(c, data);
+    }
+  }
+
+  // ohniště: plamen z částic a mihotavé světlo
+  addFlame(fx, fy, fz, lx, ly, lz, radius, intensity, rate) {
+    const light = this.world.addLight(lx, ly, lz, radius, 0xff9040, intensity);
+    this.flames.push({ x: fx, y: fy, z: fz, light, base: intensity, rate, i: this.flames.length });
+  }
+
+  decor(dec) {
+    const w = this.world;
+    const f = dec.face;
+    // střed líce zdi, na kterém dekorace je
+    const px = cellX(dec.wx) + DX[f] * SIZE / 2;
+    const pz = cellZ(dec.wy) + DY[f] * SIZE / 2;
+    const rot = FACE_ROT[f];
+    const data = { kind: 'decor', dec };
+    if (dec.type === 'lever') {
+      const c = w.addContainer(px, 0, pz);
+      c.rotationY = rot;
+      c.add(w.addBox(0, 1.35, 0.03, 0.3, 0.45, 0.06, 'stone'));
+      const pivot = w.addContainer(0, 1.35, 0.07);
+      pivot.add(w.addBox(0, 0.2, 0, 0.06, 0.4, 0.06, 'rust'));
+      pivot.add(w.addSphere(0, 0.42, 0, 0.065, null, null, 10).setTint(0xa02818));
+      c.add(pivot);
+      tag(c, data);
+      pivot.rotationX = this.leverAngle(dec);
+      this.levers.push({ dec, pivot });
+    } else if (dec.type === 'button') {
+      const c = w.addContainer(px, 0, pz);
+      c.rotationY = rot;
+      c.add(w.addBox(0, 1.3, 0.02, 0.26, 0.26, 0.04, 'stone'));
+      const knob = w.addCylinder(0, 1.3, 0.06, 0.07, 0.06, null, null, 14).setRotation(Math.PI / 2, 0, 0).setTint(0xb09050);
+      c.add(knob);
+      tag(c, data);
+      this.buttons.push({ dec, knob });
+    } else if (dec.type === 'firebowl') {
+      // železný koš na držáku ve zdi
+      const c = w.addContainer(px, 0, pz);
+      c.rotationY = rot;
+      c.add(w.addBox(0, 1.78, 0.16, 0.07, 0.07, 0.32, 'rust'));
+      c.add(w.addBox(0, 1.6, 0.02, 0.2, 0.4, 0.04, 'rust'));
+      c.add(w.addCone(0, 1.92, 0.34, 0.2, 0.22, 'rust', null, 10).setRotation(Math.PI, 0, 0));
+      tag(c, data);
+      const ox = DX[f], oz = DY[f];
+      this.addFlame(px + ox * 0.34, 2.0, pz + oz * 0.34, px + ox * 0.7, 2.15, pz + oz * 0.7, 7, 1.5, 2);
+    } else if (!MODELLED.has(dec.type)) {
+      const name = decorTexName(dec);
+      const k = decorKey(this.scene, name);
+      if (!k) return;
+      const q = w.addQuad(px + DX[f] * 0.015, 1.2, pz + DY[f] * 0.015, SIZE, SIZE, k).setRotation(0, rot, 0);
+      tag(q, data);
+      this.quads.push({ dec, mesh: q, name });
+    }
+  }
+
+  leverAngle(dec) { return dec.state ? Math.PI - 0.55 : 0.55; }
+
+  makeParticles() {
+    const w = this.world;
+    // jeden zdroj pro plameny všech ohnišť: update si o částice říká u každého ohně zvlášť
+    this.fire = w.addParticles(0, 0, 0, 'flares', {
+      frame: ['yellow', 'red'], emitting: false,
+      lifespan: { min: 350, max: 700 }, speed: { min: 0.5, max: 1.3 }, spread: 16,
+      zone: { x: 0.25, y: 0, z: 0.25 }, size: { start: 0.45, end: 0.05 },
+      tint: { start: 0xffffff, end: 0xff3000 }, alpha: { start: 0.9, end: 0 },
+      maxParticles: 900, blendMode: 'ADD',
+    });
+    // prach ve vzduchu kolem hrdiny
+    this.dust = w.addParticles(0, 0, 0, 'flares', {
+      frame: 'white', lifespan: { min: 3000, max: 6000 }, speed: { min: 0.02, max: 0.12 },
+      zone: { x: 12, y: HEIGHT, z: 12 }, size: 0.03, scale: { min: 0.5, max: 1.5 },
+      alpha: { start: 0.45, end: 0 }, tint: 0xffe0b0, frequency: 25, maxParticles: 400, blendMode: 'ADD',
+    });
+    // jiskry teleportů
+    this.spark = w.addParticles(0, 0, 0, 'flares', {
+      frame: 'blue', emitting: false, lifespan: { min: 700, max: 1400 }, speed: { min: 0.2, max: 0.7 },
+      spread: 30, zone: { x: 1.2, y: 0.2, z: 1.2 }, size: { start: 0.14, end: 0 },
+      tint: { start: 0xc0e0ff, end: 0x2040ff }, alpha: { start: 1, end: 0 }, maxParticles: 500, blendMode: 'ADD',
+    });
+  }
+
+  setCamera(x, y, z, yaw, pitch) {
+    const cam = this.world.camera;
+    cam.setPosition(x, y, z);
+    cam.setRotation(pitch, yaw, 0);
+    this.camX = x; this.camZ = z;
+  }
+
+  // Co je pod kurzorem? Vrací { data, distance } nebo null.
+  pick(pointer) {
+    this.world.camera.update();
+    const hit = this.world.hitTestPointer(pointer);
+    if (!hit) return null;
+    let m = hit.mesh;
+    while (m && !m.data) m = m.parent;
+    return { data: m ? m.data : null, distance: hit.distance };
+  }
+
+  update(time, delta) {
+    const lv = this.lv;
+    const k = Math.min(1, delta / 70);
+    for (const o of this.doors) o.leaf.y = HEIGHT / 2 + doorVis(o.d) * (HEIGHT - 0.1);
+    for (const s of this.secrets) s.mesh.setVisible(lv.grid[s.y][s.x] === 'S');
+    for (const p of this.pits) p.lid.setVisible(!p.p.open);
+    for (const p of this.plates) p.mesh.y += ((p.p.pressed ? 0.0 : 0.03) - p.mesh.y) * k;
+    for (const l of this.levers) l.pivot.rotationX += (this.leverAngle(l.dec) - l.pivot.rotationX) * Math.min(1, delta / 90);
+    for (const b of this.buttons) b.knob.z = b.dec.pressT > 0 ? 0.035 : 0.06;
+    for (const q of this.quads) {
+      const n = decorTexName(q.dec);
+      if (n !== q.name) { const tk = decorKey(this.scene, n); if (tk) q.mesh.setTexture(tk); q.name = n; }
+    }
+
+    // plameny a mihotání světel
+    this.fireTime += delta;
+    const ticks = Math.floor(this.fireTime / 40);
+    this.fireTime -= ticks * 40;
+    for (const f of this.flames) {
+      if (ticks > 0) {
+        const n = Math.min(ticks, 4);
+        this.fire.emitParticle(f.rate >= 4 ? n : Math.ceil(n / 2), f.x, f.y, f.z);
+      }
+      f.light.intensity = f.base + Math.sin(time / 70 + f.i * 2) * 0.2 + Math.sin(time / 31 + f.i) * 0.15;
+    }
+
+    // teleporty
+    this.sparkTime += delta;
+    const sp = Math.floor(this.sparkTime / 70);
+    this.sparkTime -= sp * 70;
+    for (const t of this.teles) {
+      t.light.setVisible(t.t.active);
+      if (t.t.active && sp > 0) this.spark.emitParticle(1, t.x, 0.1, t.z);
+      t.light.intensity = 1.3 + Math.sin(time / 200 + t.x) * 0.3;
+    }
+    // záblesk po teleportaci (efekt vložený logikou hry)
+    for (const e of G.effects) {
+      if (e.spr === 'sparkle' && !e.fx3d) { e.fx3d = true; this.spark.emitParticle(40, e.x * SIZE, 0.8, e.y * SIZE); }
+    }
+
+    this.dust.setPosition(this.camX ?? 0, HEIGHT / 2, this.camZ ?? 0);
+    const ml = G.magicLight || 0;
+    this.heroLight.setPosition(this.camX ?? 0, 2.2, this.camZ ?? 0);
+    this.heroLight.intensity = 0.45 + ml * 1.6;
+    this.heroLight.setRadius(6 + ml * 7);
+  }
+}

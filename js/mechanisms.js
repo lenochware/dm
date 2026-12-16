@@ -112,7 +112,9 @@ const PROP_TEXT = {
   table: 'Starý dubový stůl.',
   chest: 'Okovaná truhla.',
   altar: 'Kamenný oltář.',
+  brazier: 'Železná pánev plná žhavých uhlíků. Sálá z ní teplo.',
 };
+export function propText(prop) { return prop.text || PROP_TEXT[prop.type] || ''; }
 export function clickProp(prop) {
   const lv = L();
   const held = G.held;
@@ -276,11 +278,8 @@ export function clickDecor(dec) {
       else msg('Voda z pramene stéká po předmětu.');
       G.dirty = true;
       return;
-    case 'sconce':
-      if (!dec.state && !held) { G.held = makeItem('torch'); dec.state = true; sfx('pickup'); msg('Vzali jste pochodeň ze stěny.'); }
-      else if (dec.state && held && held.t === 'torch') { G.held = null; dec.state = false; sfx('drop'); }
-      else if (dec.state) msg('Držák na pochodeň je prázdný.');
-      G.dirty = true;
+    case 'firebowl':
+      msg(dec.text || 'Železný koš se žhavými uhlíky. Plameny tančí a vrhají stíny.');
       return;
     case 'shrine': {
       const dead = G.party.members.filter((m) => m.dead);
