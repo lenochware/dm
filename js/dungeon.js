@@ -20,7 +20,7 @@ const FACE_ROT = [Math.PI, Math.PI / 2, 0, -Math.PI / 2];
 // úhel kamery pro směr pohledu (kamera hledí po -z, kladné otočení = doleva)
 export const dirYaw = (d) => -d * Math.PI / 2;
 
-const isSolid = (c) => c === '#' || c === ' ';
+const isSolid = (c) => c === '#' || c === ' ' || c === 'L';
 const DOOR_TEX = { wood: 'door', iron: 'door_iron', rune: 'door_rune' };
 // dekorace, které mají vlastní 3D model (ostatní jsou obrázek na zdi)
 const MODELLED = new Set(['lever', 'button', 'firebowl']);
@@ -163,14 +163,18 @@ export class DungeonView {
     for (let d = 0; d < 4; d++) {
       if (d !== from && !isSolid(charAt(lv, x + DX[d], y + DY[d]))) this.innerWall(X, Z, d, 0, HEIGHT, tex);
     }
-    // Když je za schody zeď, schody pokračují ještě jedno políčko pod ní (dolů) nebo nad ní
-    // (nahoru) a mizí ve tmě – hráč tam nevkročí, ale nahoře/dole není vidět slepá zeď.
+    // Co je za schody: L = podesta (místnost nad/pod políčkem, kam schody vedou),
+    // jiná zeď = schody pokračují ještě jedno políčko pod ní / nad ní a mizí ve tmě.
     const nx = x + DX[g], ny = y + DY[g];
-    const cells = isSolid(charAt(lv, nx, ny)) ? 2 : 1;
+    const landing = charAt(lv, nx, ny) === 'L';
+    const cells = !landing && isSolid(charAt(lv, nx, ny)) ? 2 : 1;
     const n = 7, total = n * cells, run = SIZE / n;
-    const rise = down ? -STAIR_DROP / n : HEIGHT * 0.9 / n;
+    // schody nahoru k podestě končí přesně ve výšce stropu chodby (= podlaha podesty)
+    const rise = down ? -STAIR_DROP / n : HEIGHT * (landing ? 1 : 0.9) / n;
     const horiz = DX[g] !== 0;
-    const shade = (i) => { const k = Math.round(255 * (1 - 0.8 * i / (total - 1))); return (k << 16) | (k << 8) | k; };
+    const fade = landing ? 0.45 : 0.8;
+    const grey = (f) => { const k = Math.round(255 * f); return (k << 16) | (k << 8) | k; };
+    const shade = (i) => grey(1 - fade * i / (total - 1));
     // stupně: vodorovný nášlap + svislé čelo, každé s vlastní texturou ve správném měřítku
     for (let i = 0; i < total; i++) {
       const top = (i + 1) * rise;
@@ -192,9 +196,29 @@ export class DungeonView {
       const lo = down ? lowest : HEIGHT;
       const hi = down ? 0 : lowest + STAIR_HEADROOM;
       for (const d of [turnLeft(g), turnRight(g)]) this.innerWall(CX, CZ, d, lo, hi, tex, shade(n * k + n - 1));
-      if (k === cells - 1) {
+      if (k === cells - 1 && !landing) {
         const end = this.innerWall(CX, CZ, g, down ? lo : HEIGHT, hi, tex);
         end.setTint(0x000000).setLighting(false);
+      }
+    }
+    if (landing) {
+      // podesta: podlaha ve výšce posledního stupně, strop, tři stěny; strana ke schodům je otevřená
+      const LX = cellX(nx), LZ = cellZ(ny), tint = grey(1 - fade);
+      const fl = down ? n * rise : HEIGHT;        // podlaha podesty
+      const cl = down ? 0 : 2 * HEIGHT;           // strop (u schodů dolů spodek zdi nad podestou)
+      // nad horní stěnou bloku zdi (u schodů nahoru) a pod spodní stěnou (dolů) je kousek mezery,
+      // aby plochy nebyly ve stejné rovině a neblikaly
+      w.addPlane(LX, fl + (down ? 0 : 0.005), LZ, SIZE, SIZE, lv.floorTex || 'floor').setTint(tint);
+      w.addPlane(LX, cl - (down ? 0.005 : 0), LZ, SIZE, SIZE, lv.ceilTex || 'ceiling')
+        .setRotation(Math.PI, 0, 0).setTint(tint);
+      for (const d of [turnLeft(g), turnRight(g), g]) this.innerWall(LX, LZ, d, fl, cl, tex, tint);
+      if (!down) {
+        // nadpraží mezi stropem schodiště a vyšším stropem podesty
+        const top = HEIGHT + STAIR_HEADROOM;
+        if (top < cl) {
+          w.addQuad(LX - DX[g] * SIZE / 2, (top + cl) / 2, LZ - DY[g] * SIZE / 2, SIZE, cl - top, tex)
+            .setRotation(0, FACE_ROT[from], 0).setTextureRepeat(1, (cl - top) / SIZE).setTint(tint);
+        }
       }
     }
     if (!down) {

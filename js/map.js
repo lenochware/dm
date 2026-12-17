@@ -5,7 +5,8 @@ import { createMonster } from './monsters.js';
 
 // Znaky mapy: # zeď, . podlaha, D dveře, O jáma, P tlaková deska,
 // < schody nahoru, > schody dolů, T teleport, S tajná zeď (otevírá se akcí),
-// F falešná zeď (průchozí iluze)
+// F falešná zeď (průchozí iluze), L podesta za schody (pro hru zeď, ve 3D místnost
+// nad schody nahoru nebo pod schody dolů)
 export async function fetchLevel(url) {
   const r = await fetch(url, { cache: 'no-cache' });
   if (!r.ok) throw new Error('Nelze načíst ' + url);
@@ -79,7 +80,7 @@ export function buildLevel(src, index) {
 
 function isWallChar(L, x, y) {
   const c = charAt(L, x, y);
-  return c === '#' || c === ' ' || c === 'S' || c === 'F';
+  return c === '#' || c === ' ' || c === 'L' || c === 'S' || c === 'F';
 }
 
 export function charAt(L, x, y) {
@@ -90,13 +91,13 @@ export function charAt(L, x, y) {
 // Neprůhledná zeď pro vykreslení
 export function isOpaqueWall(L, x, y) {
   const c = charAt(L, x, y);
-  return c === '#' || c === ' ' || c === 'S' || c === 'F';
+  return c === '#' || c === ' ' || c === 'L' || c === 'S' || c === 'F';
 }
 
 // Lze do buňky vstoupit (bez ohledu na nepřátele)?
 export function isPassable(L, x, y) {
   const c = charAt(L, x, y);
-  if (c === '#' || c === ' ' || c === 'S') return false;
+  if (c === '#' || c === ' ' || c === 'L' || c === 'S') return false;
   if (c === 'D') { const d = L.doors[key(x, y)]; return !d || d.open >= 1; }
   if (L.props?.[key(x, y)]) return false; // přes nábytek se nechodí
   return true;

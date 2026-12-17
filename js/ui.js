@@ -430,7 +430,7 @@ export function drawMinimap() {
     if (!lv.explored[key(xx, yy)]) continue;
     const ch = charAt(lv, xx, yy);
     let col = '#5a5248';
-    if (ch === '#' || ch === 'S' || ch === 'F' || ch === ' ') col = '#2a2520';
+    if (ch === '#' || ch === 'L' || ch === 'S' || ch === 'F' || ch === ' ') col = '#2a2520';
     else if (ch === 'D') col = '#8a5a2a';
     else if (ch === 'O') col = '#000';
     else if (ch === '<' || ch === '>') col = '#c8b060';

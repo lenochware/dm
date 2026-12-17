@@ -28,6 +28,8 @@ const NEXT_STEP_DIST = 0.6, NEXT_TURN_ANGLE = 0.3;
 const REPEAT_DELAY = 300, BUMP_SPEED = 3.2, BUMP_COOLDOWN = 350;
 const LOOK_MAX_YAW = 2.0, LOOK_MAX_PITCH = 0.75;
 const CAM_BACK = 0.55;
+// ladicí klávesy (N = procházení zdmi) fungují jen s ?debug v adrese
+const DEBUG = new URLSearchParams(location.search).has('debug');
 
 // Textury z ukázek Phaseru (textures/phaser-examples, mimo git). Když chybí, použije se procedurální.
 const TEX_FILES = {
@@ -230,6 +232,12 @@ class DungeonScene extends Phaser.Scene {
           else if (this.hud.help.visible) { this.hud.toggleHelp(false); this.paused = false; }
           break;
         case 'KeyR': this.toggleRest(); break;
+        case 'KeyN':
+          // debug (jen s ?debug v adrese): procházení zdmi
+          if (!DEBUG) break;
+          this.noclip = !this.noclip;
+          msg('Procházení zdmi: ' + (this.noclip ? 'zapnuto' : 'vypnuto'));
+          break;
         case 'KeyP':
           if (this.hud.isInventoryOpen() || this.hud.help.visible) break;
           this.paused = !this.paused; break;
@@ -332,7 +340,11 @@ class DungeonScene extends Phaser.Scene {
     const dir = { fwd: p.dir, back: opposite(p.dir), left: turnLeft(p.dir), right: turnRight(p.dir) }[act];
     const nx = p.x + DX[dir], ny = p.y + DY[dir];
     G.resting = false;
-    if (!isPassable(L(), nx, ny) || monsterAt(L(), nx, ny)) {
+    // debug: při procházení zdmi platí jen hranice mapy
+    const blocked = this.noclip
+      ? nx < 0 || ny < 0 || nx >= L().w || ny >= L().h
+      : !isPassable(L(), nx, ny) || monsterAt(L(), nx, ny);
+    if (blocked) {
       // náraz: krátké postrčení směrem ke zdi, kamera se pak sama vrátí
       sfx('bump');
       c.vx = DX[dir] * BUMP_SPEED; c.vz = DY[dir] * BUMP_SPEED;

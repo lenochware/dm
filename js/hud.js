@@ -153,7 +153,7 @@ export class Hud {
       if (!lv.explored[key(x, y)]) continue;
       const ch = charAt(lv, x, y);
       let col = 0x6a6052;
-      if (ch === '#' || ch === 'S' || ch === 'F' || ch === ' ') col = 0x2c2620;
+      if (ch === '#' || ch === 'L' || ch === 'S' || ch === 'F' || ch === ' ') col = 0x2c2620;
       else if (ch === 'D') col = 0xa06a30;
       else if (ch === 'O') col = 0x000000;
       else if (ch === '<' || ch === '>') col = 0xd8c070;
