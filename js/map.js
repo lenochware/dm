@@ -105,13 +105,6 @@ export function isPassable(L, x, y) {
 
 export function propAt(L, x, y) { return L.props?.[key(x, y)]; }
 
-// výška, ve které leží předměty na kusu nábytku (-1 = nejsou vidět, zavřená truhla)
-export const PROP_H = { table: 0.45, altar: 0.56, chest: 0.36 };
-export function propItemZ(p) {
-  if (p.type === 'chest') return p.open ? 0.2 : -1;
-  return PROP_H[p.type] ?? 0;
-}
-
 export function monsterAt(L, x, y) {
   for (const m of L.monsters) if (m.x === x && m.y === y && m.hp > 0) return m;
   return null;

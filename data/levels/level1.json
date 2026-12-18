@@ -39,7 +39,7 @@
     { "x": 3, "y": 1, "dir": 2, "type": "altar", "want": "crystal",
       "text": "Oltář svítání. V jeho středu zeje prázdná prohlubeň ve tvaru krystalu.",
       "actions": [ { "do": "msg", "text": "Krystal zapadl do oltáře a věží projelo hvězdné světlo!" }, { "do": "win" } ] },
-    { "x": 2, "y": 4, "dir": 0, "type": "table", "items": [ "apple" ] },
+    { "x": 2, "y": 4, "dir": 0, "type": "table", "items": [ "apple", "wand" ] },
     { "x": 1, "y": 1, "type": "brazier" },
     { "x": 11, "y": 1, "type": "brazier" },
     { "x": 11, "y": 10, "type": "brazier" },

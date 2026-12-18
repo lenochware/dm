@@ -16,9 +16,9 @@
 // takže po změně stačí zvýšit VERZE a prohlížeč načte nové soubory.
 // (Knihovna Phaser v js/lib se nemění, ta se verzovat nemusí.)
 (function () {
-  var VERZE = '2026-12-17i';
-  var moduly = ['audio', 'combat', 'dungeon', 'game', 'hud', 'items', 'magic', 'map', 'mechanisms', 'monsters',
-    'party', 'portrait', 'state', 'textures', 'util'];
+  var VERZE = '2026-12-18h';
+  var moduly = ['actors', 'audio', 'combat', 'dungeon', 'game', 'hud', 'inventory', 'items', 'magic', 'map', 'mechanisms', 'monsters',
+    'party', 'portrait', 'save', 'sprites', 'state', 'textures', 'util'];
   var imports = {};
   moduly.forEach(function (m) { imports['./js/' + m + '.js'] = './js/' + m + '.js?v=' + VERZE; });
   var map = document.createElement('script');

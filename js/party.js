@@ -28,34 +28,6 @@ function member(o) {
   return m;
 }
 
-export function createParty(x, y, dir) {
-  return {
-    x, y, dir, moveCd: 0,
-    members: [
-      member({ name: 'Varn', cls: 'Válečník', str: 17, dex: 11, wis: 6, vit: 15, hp: 60, st: 65, mana: 3,
-        skills: { boj: 3, strelba: 1 },
-        face: { skin: '#c8946a', hair: '#3a2416', beard: true, eyes: '#4a6a8a', scar: true },
-        equip: { handR: 'sword', handL: 'shield', body: 'vest', feet: 'boots' },
-        pack: ['bread', 'waterskin'] }),
-      member({ name: 'Ilsa', cls: 'Zvědka', str: 12, dex: 17, wis: 9, vit: 12, hp: 45, st: 60, mana: 6,
-        skills: { strelba: 3, boj: 2, magie: 1 },
-        face: { skin: '#e2b896', hair: '#b8582a', braid: true, eyes: '#3a7a3a' },
-        equip: { handR: 'bow', handL: { t: 'arrow', count: 10 }, body: 'vest', legs: 'trousers' },
-        pack: ['dagger', 'apple', 'waterskin'] }),
-      member({ name: 'Tomek', cls: 'Mystik', str: 9, dex: 11, wis: 17, vit: 10, hp: 34, st: 40, mana: 30,
-        skills: { magie: 3, vira: 1 },
-        face: { skin: '#d8b08a', hair: '#8a8a8a', beard: true, long: true, eyes: '#6a4aa0' },
-        equip: { handR: 'staff', head: 'hood', body: 'robe' },
-        pack: [{ t: 'scroll', text: 'Mé zápisky o runách:\n• Hal + Om – Světlo\n• Fyr + Ar – Ohnivá koule\n• Kru + Ar – Úder síly\nNejdřív vždy runa síly (Ish, Nar, Vol, Zeth), pak živel, nakonec tvar.', learns: ['HalOm', 'FyrAr', 'KruAr'] }, 'apple'] }),
-      member({ name: 'Mirela', cls: 'Léčitelka', str: 11, dex: 12, wis: 15, vit: 13, hp: 42, st: 50, mana: 24,
-        skills: { vira: 3, boj: 1, magie: 1 },
-        face: { skin: '#a8724e', hair: '#1a1210', bun: true, eyes: '#5a3a20' },
-        equip: { handR: 'mace', body: 'robe', legs: 'trousers' },
-        pack: [{ t: 'scroll', text: 'Modlitby kněžky Mirely:\n• Sev + Om – Uzdravení nejraněnějšího\n• Kru + Om – Kamenná kůže\n• Sev + El – z prázdné lahvičky v ruce udělá léčivý lektvar', learns: ['SevOm', 'KruOm', 'SevEl'] }, 'potion_heal', 'flask', 'meat'] }),
-    ],
-  };
-}
-
 // Prototyp ve Phaseru: jediný univerzální hrdina bez povolání, dovednosti rostou používáním.
 // Zatím má stejnou strukturu jako družina (members s jedním členem), aby fungovala stávající logika.
 export function createHero(x, y, dir) {
@@ -103,7 +75,7 @@ export function gainXp(m, skill, amount) {
     if (skill === 'magie') { m.wis += 1; m.maxMana += 5; }
     if (skill === 'vira') { m.wis += 1; m.maxMana += 4; m.maxHp += 2; }
     m.vit += 1;
-    msg(`${m.name} postoupil(a) v dovednosti ${SKILLS[skill]} na úroveň ${after}!`, 'good');
+    msg(`${m.name} postoupil v dovednosti ${SKILLS[skill]} na úroveň ${after}!`, 'good');
     sfx('levelup');
   }
   G.dirty = true;
@@ -119,11 +91,11 @@ export function damageMember(m, dmg, kind = 'hit') {
 
 export function killMember(m) {
   m.hp = 0; m.dead = true; m.cd = 0;
-  msg(`${m.name} padl(a)!`, 'bad');
+  msg(`${m.name} padl!`, 'bad');
   sfx('death');
   if (!alive().length) {
     G.over = true;
-    msg('Celá družina zahynula v hlubinách…', 'bad');
+    msg('Zahynuli jste v hlubinách…', 'bad');
   }
 }
 
@@ -139,7 +111,7 @@ export function pickTarget(fromDir) {
   const p = G.party;
   const rel = (fromDir - p.dir + 4) & 3;
   const groups = [[0, 1], [1, 3], [2, 3], [0, 2]];
-  let cand = groups[rel].map((i) => p.members[i]).filter((m) => !m.dead);
+  let cand = groups[rel].map((i) => p.members[i]).filter((m) => m && !m.dead);
   if (!cand.length) cand = alive();
   return cand[rand(0, cand.length - 1)];
 }
@@ -172,38 +144,20 @@ export function partySecond() {
   G.dirty = true;
 }
 
-// pochodně v rukou dohořívají, vrací světlo družiny 0..1
-export function partyLight(burn) {
-  let light = 0;
-  for (const m of G.party.members) {
-    for (const s of ['handR', 'handL']) {
-      const it = m.slots[s];
-      if (it && it.t === 'torch' && it.fuel > 0) {
-        if (burn) {
-          it.fuel -= 1;
-          if (it.fuel <= 0) { it.fuel = 0; msg(`Pochodeň v ruce postavy ${m.name} dohořela.`); G.dirty = true; }
-        }
-        light += 0.25 + 0.45 * Math.min(1, it.fuel / 700);
-      }
-    }
-  }
-  return Math.min(1, light);
-}
-
 export function useConsumable(m, it) {
   const d = ITEMS[it.t];
   if (m.dead) return false;
   if (d.kind === 'food') {
     m.food = Math.min(100, m.food + d.food);
     if (d.heal) m.hp = Math.min(m.maxHp, m.hp + d.heal);
-    msg(`${m.name} snědl(a): ${d.name}.`);
+    msg(`${m.name} snědl: ${d.name.toLowerCase()}.`);
     sfx('eat');
     return 'consume';
   }
   if (d.kind === 'drink') {
     if (!it.charges) { msg('Měch je prázdný.'); return false; }
     it.charges--; m.water = Math.min(100, m.water + d.water);
-    msg(`${m.name} se napil(a).`);
+    msg(`${m.name} se napil.`);
     sfx('drink');
     return 'keep';
   }
@@ -213,7 +167,7 @@ export function useConsumable(m, it) {
     if (d.effect === 'mana') m.mana = Math.min(maxMana(m), m.mana + pw);
     if (d.effect === 'stamina') m.st = Math.min(m.maxSt, m.st + pw);
     m.water = Math.min(100, m.water + 5);
-    msg(`${m.name} vypil(a) ${itemName(it).toLowerCase()}.`, 'good');
+    msg(`${m.name} vypil ${itemName(it).toLowerCase()}.`, 'good');
     sfx('drink');
     return 'flask';
   }

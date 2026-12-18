@@ -3,13 +3,18 @@ import Phaser from './lib/phaser.esm.min.js';
 import { G, L, msg } from './state.js';
 import { DX, DY, TICK_MS, turnLeft, turnRight, opposite, setNextId, rand } from './util.js';
 import { initTextures, TEX } from './textures.js';
-import { fetchLevel, buildLevel, isPassable, monsterAt } from './map.js';
+import { fetchLevel, buildLevel, isPassable, monsterAt, floorItems, addFloorItem, takeFloorItem } from './map.js';
 import { createHero, partySecond, alive, maxLoad, load, damageMember } from './party.js';
-import { itemName } from './items.js';
-import { updateEffects } from './combat.js';
-import { updateDoors, checkPartyCell, setChangeLevel, refreshPlates, animateDoorVisuals, clickDecor, setDoor, propText } from './mechanisms.js';
+import { ITEMS, itemName } from './items.js';
+import { clickSlot, feedHeld, examineHeld } from './inventory.js';
+import { updateEffects, updateProjectiles, performAction, actionsFor, throwItem } from './combat.js';
+import { updateMonsters, monsterName } from './monsters.js';
+import { updateDoors, checkPartyCell, setChangeLevel, refreshPlates, animateDoorVisuals, animatePropVisuals, clickDecor, clickProp, setDoor, monsterMoved } from './mechanisms.js';
 import { initAudio, sfx } from './audio.js';
+import { initSprites } from './sprites.js';
+import { saveGame, loadGame, hasSave } from './save.js';
 import { DungeonView, SIZE, EYE, cellX, cellZ, dirYaw } from './dungeon.js';
+import { ActorView } from './actors.js';
 import { Hud, markExplored } from './hud.js';
 
 // Tlačítko myši pro rozhlížení: 0 levé, 1 prostřední, 2 pravé.
@@ -126,9 +131,18 @@ class DungeonScene extends Phaser.Scene {
     this.look = { yaw: 0, pitch: 0, drag: false, lx: 0, ly: 0 };
 
     this.hud = new Hud(this, {
-      hero: () => this.toggleInventory(),
+      hero: () => {
+        // jídlo nebo lektvar v ruce + klik na hrdinu = sníst / vypít (jako přiložit k ústům)
+        if (G.held && ['food', 'drink', 'potion'].includes(ITEMS[G.held.t].kind)) feedHeld();
+        else this.toggleInventory();
+      },
       fullscreen: () => this.scale.toggleFullscreen(),
       overlay: (kind) => this.overlayClick(kind),
+      slot: (id) => { if (!G.over) clickSlot(id); },
+      mouth: () => { if (!G.over) feedHeld(); },
+      eye: () => this.hud.setExamined(examineHeld()),
+      action: (i) => this.heroAction(i),
+      canLoad: () => hasSave(),
     });
     this.setupInput();
     setChangeLevel((idx, x, y, dir, fell) => this.changeLevel(idx, x, y, dir, fell));
@@ -141,8 +155,7 @@ class DungeonScene extends Phaser.Scene {
   // ---------- hra a patra ----------
   newGame() {
     setNextId(1);
-    // krok 1 prototypu: patra zatím bez nepřátel a volně ležících předmětů
-    G.levels = levelSrc.map((s, i) => buildLevel(Object.assign({}, s, { monsters: [], items: [] }), i));
+    G.levels = levelSrc.map((s, i) => buildLevel(s, i));
     G.visited = levelSrc.map(() => false);
     const st = levelSrc[0].start;
     G.party = createHero(st.x, st.y, st.dir);
@@ -152,6 +165,26 @@ class DungeonScene extends Phaser.Scene {
     this.overShown = this.wonShown = false;
     this.fall = null;
     this.enterLevel();
+  }
+
+  // ---------- uložení a nahrání (localStorage, jedna pozice) ----------
+  saveNow() {
+    if (!G.started || G.over || G.won || this.fall || this.hud.isOverlay()) return;
+    if (saveGame()) msg('Hra uložena. (L – nahrát)', 'good');
+    else msg('Hru se nepodařilo uložit.', 'bad');
+  }
+
+  loadSaved() {
+    if (this.fall) return;
+    if (!hasSave()) { msg('Žádná uložená hra není.'); return; }
+    if (!loadGame()) { msg('Uloženou hru se nepodařilo nahrát.', 'bad'); return; }
+    this.hud.hideOverlay();
+    this.hud.toggleInventory(false);
+    this.hud.toggleHelp(false);
+    this.hud.clearLog();
+    Object.assign(this, { paused: false, overShown: false, wonShown: false, fall: null, queued: null, acc: 0 });
+    this.rebuildView();
+    msg('Hra nahrána. Patro: ' + L().name, 'good');
   }
 
   enterLevel() {
@@ -165,6 +198,7 @@ class DungeonScene extends Phaser.Scene {
   rebuildView() {
     if (this.view) this.view.destroy();
     this.view = new DungeonView(this, L());
+    this.actors = new ActorView(this.view);
     this.snapCamera();
     markExplored();
     this.cameras.main.fadeIn(450, 0, 0, 0);
@@ -195,6 +229,14 @@ class DungeonScene extends Phaser.Scene {
     const p = G.party;
     p.x = x; p.y = y; p.dir = dir;
     G.projectiles = []; G.effects = [];
+    // nepřítel na místě příchodu ustoupí na volné sousední pole
+    const mon = monsterAt(lv, x, y);
+    if (mon) {
+      for (let d = 0; d < 4; d++) {
+        const nx = x + DX[d], ny = y + DY[d];
+        if (isPassable(lv, nx, ny) && !monsterAt(lv, nx, ny)) { mon.x = nx; mon.y = ny; break; }
+      }
+    }
     this.enterLevel();
     if (fell) {
       msg('Dopadli jste tvrdě na kamennou zem.', 'bad');
@@ -256,7 +298,11 @@ class DungeonScene extends Phaser.Scene {
     for (const [act, ks] of this.moveKeys) for (const k of ks) this.moveByCode[k.keyCode] = act;
     kb.on('keydown', (e) => {
       initAudio();
-      if (this.hud.isOverlay()) { if (e.code === 'Enter' || e.code === 'Space') this.overlayClick(this.hud.overlayKind); return; }
+      if (this.hud.isOverlay()) {
+        if (e.code === 'Enter' || e.code === 'Space') this.overlayClick(this.hud.overlayKind);
+        else if (e.code === 'KeyL') this.loadSaved();
+        return;
+      }
       const act = this.moveByCode[e.keyCode];
       if (act) { if (!e.repeat && !this.paused) this.queued = act; return; }
       switch (e.code) {
@@ -269,6 +315,11 @@ class DungeonScene extends Phaser.Scene {
           else if (this.hud.help.visible) { this.hud.toggleHelp(false); this.paused = false; }
           break;
         case 'KeyR': this.toggleRest(); break;
+        case 'Digit1': case 'Digit2': case 'Digit3':
+        case 'Numpad1': case 'Numpad2': case 'Numpad3':
+          this.heroAction(+e.code.slice(-1) - 1); break;
+        case 'KeyK': this.saveNow(); break;
+        case 'KeyL': this.loadSaved(); break;
         case 'KeyN':
           // debug (jen s ?debug v adrese): procházení zdmi
           if (!DEBUG) break;
@@ -315,28 +366,89 @@ class DungeonScene extends Phaser.Scene {
     msg(G.resting ? 'Poutník odpočívá. Čas plyne rychleji.' : 'Poutník vstává.');
   }
 
+  // Klik levým tlačítkem do světa. S předmětem v ruce: položit (podlaha nablízku, výklenek,
+  // nábytek), jinak hodit ve směru pohledu. Bez předmětu: vzít, zmáčknout, zaútočit.
   clickWorld(pointer) {
+    if (this.fall) return;
     const r = this.view.pick(pointer);
-    if (!r || !r.data) return;
-    const p = G.party, d = r.data;
+    const d = r?.data || null;
+    const p = G.party, lv = L(), hero = alive()[0];
+    if (!hero) return;
     const far = () => msg('Na to odsud nedosáhnete.');
-    if (d.kind === 'decor') {
+    // dosah: vlastní políčko a políčko přímo před hrdinou
+    const reach = (x, y) => (x === p.x && y === p.y) || (x === p.x + DX[p.dir] && y === p.y + DY[p.dir]);
+    G.resting = false;
+
+    if (d?.kind === 'decor') {
       const dec = d.dec;
       // dekorace je na některé ze čtyř zdí kolem buňky, ve které hrdina stojí
       if (dec.wx + DX[dec.face] !== p.x || dec.wy + DY[dec.face] !== p.y) return far();
-      if (dec.type === 'alcove') {
-        msg(dec.items.length ? 'Ve výklenku leží: ' + dec.items.map(itemName).join(', ').toLowerCase() + '. (Brát předměty půjde v druhém kroku.)' : 'Výklenek je prázdný.');
-      } else clickDecor(dec);
-    } else if (d.kind === 'door' || d.kind === 'doorbtn') {
+      clickDecor(dec, d.item || null);
+      refreshPlates(lv);
+      return;
+    }
+    if (d?.kind === 'door' || d?.kind === 'doorbtn') {
       const door = d.d;
       if (Math.abs(door.x - p.x) + Math.abs(door.y - p.y) > 1) return far();
       if (door.button) { setDoor(door, door.target ? 0 : 1); sfx('click'); }
+      else if (G.held) this.throwHeld();
       else msg('Dveře jsou zavřené. Otevírá je nějaký mechanismus.');
-    } else if (d.kind === 'prop') {
+      return;
+    }
+    if (d?.kind === 'prop') {
       const pr = d.prop;
       if (Math.abs(pr.x - p.x) + Math.abs(pr.y - p.y) > 1) return far();
-      msg(propText(pr));
+      clickProp(pr, d.item || null);
+      refreshPlates(lv);
+      return;
     }
+    if (d?.kind === 'monster') {
+      const m = d.m;
+      if (G.held) { this.throwHeld(); return; }
+      if (m.x === p.x + DX[p.dir] && m.y === p.y + DY[p.dir]) this.heroAction(0);
+      else msg(monsterName(m) + '. ' + (Math.abs(m.x - p.x) + Math.abs(m.y - p.y) === 1 ? 'Otočte se k ní (Q/E).' : 'Je příliš daleko na úder.'));
+      return;
+    }
+    if (G.held) {
+      // položit na podlahu nablízku, jinak hodit
+      const cell = d?.kind === 'floor' || d?.kind === 'items' ? d : null;
+      if (cell && reach(cell.x, cell.y) && isPassable(lv, cell.x, cell.y)) {
+        addFloorItem(lv, cell.x, cell.y, G.held);
+        msg('Položili jste: ' + itemName(G.held) + '.');
+        G.held = null; sfx('drop'); refreshPlates(lv);
+      } else this.throwHeld();
+      return;
+    }
+    if (d?.kind === 'items') {
+      if (!reach(d.x, d.y)) return far();
+      // vezme se právě ten předmět, na který hráč kliknul
+      const list = floorItems(lv, d.x, d.y);
+      const i = list.indexOf(d.item);
+      if (i >= 0) list.splice(i, 1); else takeFloorItem(lv, d.x, d.y);
+      G.held = i >= 0 ? d.item : G.held;
+      if (G.held) { sfx('pickup'); msg('Vzali jste: ' + itemName(G.held) + '.'); }
+      refreshPlates(lv);
+    }
+  }
+
+  // hod drženého předmětu ve směru pohledu
+  throwHeld() {
+    const hero = alive()[0];
+    if (!hero || !G.held) return;
+    const it = G.held;
+    G.held = null;
+    throwItem(hero, it);
+  }
+
+  // akce zbraně v pravé ruce (index v nabídce akcí)
+  heroAction(i) {
+    const m = alive()[0];
+    if (!m || this.paused || this.fall) return;
+    const acts = actionsFor(m);
+    if (!acts[i]) return;
+    if (m.cd > 0) return;
+    G.resting = false;
+    performAction(0, acts[i]);
   }
 
   // ---------- pohyb ----------
@@ -412,7 +524,7 @@ class DungeonScene extends Phaser.Scene {
   arrived() {
     const before = G.li;
     checkPartyCell();
-    if (G.li !== before) return; // jiné patro – pohled se už přestavěl
+    if (G.li !== before || this.fall) return; // jiné patro (pohled se už přestavěl) nebo pád
     const p = G.party;
     if (cellX(p.x) !== this.cam.tx || cellZ(p.y) !== this.cam.tz || p.dir !== yawDir(this.cam.tyaw)) {
       // teleport v rámci patra
@@ -420,6 +532,9 @@ class DungeonScene extends Phaser.Scene {
       this.cameras.main.fadeIn(300, 20, 40, 90);
       markExplored();
     }
+    // předměty pod nohama nejsou z výšky očí vidět – připomenout je zprávou
+    const here = floorItems(L(), p.x, p.y);
+    if (here.length) msg('Na zemi tu leží: ' + here.map(itemName).join(', ').toLowerCase() + '. (Podívejte se dolů prostředním tlačítkem.)');
   }
 
   // ---------- herní tick (~6× za sekundu) ----------
@@ -433,8 +548,16 @@ class DungeonScene extends Phaser.Scene {
     if (G.magicLightT > 0 && --G.magicLightT === 0) { G.magicLight = 0; msg('Kouzelné světlo pohaslo.'); }
     if (G.shieldT > 0 && --G.shieldT === 0) { G.shield = 0; msg('Kamenná kůže opadla.'); }
     updateDoors();
+    if (!this.fall) {
+      updateMonsters(monsterMoved);
+      updateProjectiles();
+    }
     updateEffects();
     if (G.tick % 6 === 0) partySecond();
+    const p = G.party;
+    if (G.resting && L().monsters.some((m) => m.hunting && m.hp > 0 && Math.abs(m.x - p.x) + Math.abs(m.y - p.y) <= 4)) {
+      G.resting = false; msg('Odpočinek přerušilo nebezpečí!', 'bad');
+    }
     if (G.tick % 50 === 0 && Math.random() < 0.3) sfx('drip');
   }
 
@@ -464,6 +587,12 @@ class DungeonScene extends Phaser.Scene {
     const jx = shake ? (Math.random() - 0.5) * shake : 0, jy = shake ? (Math.random() - 0.5) * shake : 0;
     this.view.setCamera(c.x + bx, EYE + fdy, c.z + bz, c.yaw + l.yaw + jx, l.pitch + fpitch + jy);
     this.view.update(time, delta);
+    this.actors.update(time, delta, running ? Math.min(1, this.acc / TICK_MS) : 1);
+    // zásah hrdiny: krátký červený záblesk obrazovky
+    const hero = G.party.members[0];
+    if (this.prevHp !== undefined && hero.hp < this.prevHp - 0.5 && !this.fall) this.cameras.main.flash(160, 150, 20, 10);
+    this.prevHp = hero.hp;
+    animatePropVisuals(running ? delta : 0);
     this.hud.update(time, this.paused);
 
     if (G.over && !this.overShown) { this.overShown = true; this.hud.showOverlay('over'); this.paused = true; }
@@ -474,6 +603,7 @@ class DungeonScene extends Phaser.Scene {
 // ---------- start ----------
 async function boot() {
   initTextures();
+  initSprites();
   try {
     levelSrc = await Promise.all(LEVEL_FILES.map(fetchLevel));
   } catch (e) {

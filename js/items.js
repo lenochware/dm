@@ -1,5 +1,4 @@
 // Definice předmětů a jejich ikon
-import { makeTex } from './textures.js';
 import { nextId } from './util.js';
 
 // slot: kam lze předmět obléct (hand je vždy možné)
@@ -9,6 +8,7 @@ export const ITEMS = {
   axe:      { name: 'Válečná sekera', kind: 'weapon', weight: 4, dmg: [6, 14], actions: ['chop', 'slash'] },
   mace:     { name: 'Okovaný palcát', kind: 'weapon', weight: 3.5, dmg: [5, 12], actions: ['strike', 'bash'] },
   staff:    { name: 'Jasanová hůl', kind: 'weapon', weight: 2, dmg: [2, 5], actions: ['strike'], manaBonus: 8 },
+  wand:     { name: 'Ohnivá hůlka', kind: 'weapon', weight: 0.4, dmg: [1, 3], actions: ['zap', 'strike'], charges: 8 },
   runestaff:{ name: 'Hůl hvězdného svitu', kind: 'weapon', weight: 2, dmg: [3, 7], actions: ['strike'], manaBonus: 18, spellBonus: 1 },
   bow:      { name: 'Krátký luk', kind: 'weapon', weight: 1.5, dmg: [1, 2], actions: ['shoot', 'strike'] },
   arrow:    { name: 'Šíp', kind: 'ammo', weight: 0.1, dmg: [1, 2], actions: ['throw'], throwDmg: [1, 3], shotDmg: [5, 11] },
@@ -56,6 +56,7 @@ export function itemName(it) {
   if (it.name) return it.name;
   if (it.t === 'waterskin') return d.name + (it.charges ? ` (${it.charges}×)` : ' (prázdný)');
   if (it.t === 'torch') return it.fuel > 0 ? d.name : 'Vyhořelá pochodeň';
+  if (it.t === 'wand') return d.name + (it.charges ? ` (${it.charges}×)` : ' (vybitá)');
   return d.name;
 }
 
@@ -72,6 +73,11 @@ const ICON_DRAW = {
   },
   mace(c) { line(c, 6, 28, 20, 12, '#5a4028', 3); dot(c, 22, 10, 6, '#6a6c74'); for (const [x, y] of [[22, 3], [29, 10], [22, 17], [15, 10]]) dot(c, x, y, 2, '#9a9ca4'); },
   staff(c) { line(c, 5, 29, 27, 3, '#8a6a40', 3); dot(c, 27, 4, 3, '#6a4a28'); },
+  wand(c, it) {
+    line(c, 6, 27, 24, 9, '#4a2e1a', 3); line(c, 8, 25, 22, 11, '#7a4a2a', 1);
+    const lit = !it || it.charges > 0;
+    dot(c, 25, 8, 5, lit ? 'rgba(255,120,30,0.85)' : '#3a2a22'); dot(c, 25, 8, 2.5, lit ? '#fff0a0' : '#5a4a40');
+  },
   runestaff(c) { line(c, 5, 29, 25, 7, '#5a5a7a', 3); dot(c, 26, 6, 5, '#9adfff'); dot(c, 26, 6, 2, '#fff'); },
   bow(c) { c.strokeStyle = '#8a5a2a'; c.lineWidth = 3; c.beginPath(); c.arc(4, 28, 24, -Math.PI / 2, 0); c.stroke(); line(c, 4, 4, 28, 28, '#ddd', 1); },
   arrow(c) { line(c, 5, 27, 26, 6, '#a07850', 2); c.fillStyle = '#ccc'; tri(c, 28, 4, 22, 7, 25, 10); c.fillStyle = '#e04040'; tri(c, 4, 28, 9, 26, 6, 23); },
@@ -118,19 +124,13 @@ function torso(c, a, b, long) { c.fillStyle = a; c.beginPath(); c.moveTo(6, 8); 
 function potion(c, col) { c.fillStyle = 'rgba(200,220,230,0.5)'; c.beginPath(); c.arc(16, 20, 9, 0, 7); c.fill(); c.fillRect(13, 5, 6, 8); if (col) { c.fillStyle = col; c.beginPath(); c.arc(16, 21, 7, 0, 7); c.fill(); } c.fillStyle = '#8a6a44'; c.fillRect(13, 3, 6, 3); dot(c, 13, 17, 2, 'rgba(255,255,255,0.7)'); }
 function keyIcon(c, col) { c.strokeStyle = col; c.lineWidth = 3; c.beginPath(); c.arc(9, 16, 5, 0, 7); c.stroke(); line(c, 14, 16, 28, 16, col, 3); line(c, 24, 16, 24, 21, col, 2.5); line(c, 28, 16, 28, 20, col, 2.5); }
 
-const iconCache = {};
 function iconVariant(it) {
   if (it.t === 'torch') return it.fuel > 0 ? 'lit' : 'out';
   if (it.t === 'waterskin') return it.charges > 0 ? 'full' : 'empty';
+  if (it.t === 'wand') return it.charges > 0 ? 'lit' : 'empty';
   return '';
 }
-function iconEntry(it) {
-  const k = it.t + ':' + iconVariant(it);
-  if (!iconCache[k]) {
-    const tex = makeTex(32, 32, (c) => { (ICON_DRAW[it.t] || ICON_DRAW.rock)(c, it); });
-    iconCache[k] = { tex, url: tex.canvas.toDataURL() };
-  }
-  return iconCache[k];
-}
-export function iconURL(it) { return iconEntry(it).url; }
-export function iconTex(it) { return iconEntry(it).tex; }
+// kreslení ikony do libovolného kontextu (souřadnice 32×32; větší plátno = ctx.scale)
+export function drawIcon(c, it) { (ICON_DRAW[it.t] || ICON_DRAW.rock)(c, it); }
+// klíč textury ikony (různé varianty: hořící/vyhořelá, plný/prázdný…)
+export function iconKey(it) { return 'icon_' + it.t + ':' + iconVariant(it); }

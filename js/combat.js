@@ -21,6 +21,7 @@ export const ACTIONS = {
   block:  { name: 'Blokovat', cd: 6, st: 1, guard: 30, skill: 'boj' },
   throw:  { name: 'Hodit', cd: 6, st: 2, skill: 'strelba' },
   shoot:  { name: 'Vystřelit', cd: 6, st: 2, skill: 'strelba' },
+  zap:    { name: 'Ohnivá koule', cd: 12, st: 2, skill: 'magie' },
 };
 
 export function actionsFor(m) {
@@ -67,13 +68,19 @@ export function performAction(idx, actKey) {
     return;
   }
 
-  // útok zblízka – jen přední řada (nebo když je ten před ním mrtvý)
-  const pos = idx;
-  if (pos >= 2 && !p.members[pos - 2].dead) {
-    msg(`${m.name} ze zadní řady nedosáhne.`);
-    m.cd = 2;
+  if (actKey === 'zap') {
+    // ohnivá hůlka: každá rána stojí jeden náboj, síla roste s dovedností Magie
+    const wand = m.slots.handR;
+    if (!wand || !(wand.charges > 0)) { msg('Hůlka jen zajiskřila – je vybitá.'); sfx('fizzle'); m.cd = 3; return; }
+    wand.charges--;
+    const lvl = skillLevel(m, 'magie');
+    sfx('fireball');
+    fireProjectile({ kind: 'fireball', x: p.x, y: p.y, dir: p.dir, owner: 'party', dmg: [6 + lvl * 2, 14 + lvl * 3], member: m, skill: 'magie' });
+    gainXp(m, 'magie', 2);
+    if (!wand.charges) msg('Ohnivá hůlka pohasla. Je vybitá.', 'bad');
     return;
   }
+
   const tx = p.x + DX[p.dir], ty = p.y + DY[p.dir];
   const mon = monsterAt(L(), tx, ty);
   sfx('swing');
@@ -89,7 +96,7 @@ export function performAction(idx, actKey) {
   const md = MONSTERS[mon.t];
   const lvl = skillLevel(m, a.skill);
   const hitChance = clamp(55 + (a.acc || 0) + lvl * 6 + (m.dex - 10) * 2 - md.def, 8, 96);
-  if (!chance(hitChance / 100)) { msg(`${m.name} minul(a).`); gainXp(m, a.skill, 1); return; }
+  if (!chance(hitChance / 100)) { msg(`${m.name} minul.`); gainXp(m, a.skill, 1); return; }
   const wpn = m.slots.handR;
   const base = a.base || (wpn ? ITEMS[wpn.t].dmg : [1, 3]);
   let dmg = Math.round(rollRange(base) * a.mult + (m.str - 10) / 2 + lvl);
@@ -132,6 +139,7 @@ export function killMonster(mon, member, skill) {
   mon.hp = 0;
   msg(`${md.name} je poražen(a).`, 'good');
   sfx('mdeath');
+  G.effects.push({ spr: 'fog', x: mon.x + 0.5, y: mon.y + 0.5, ttl: 5, size: md.size });
   if (member) gainXp(member, skill, md.xp);
   else for (const m of alive()) gainXp(m, 'boj', md.xp / 4);
   for (const t of mon.drops) addFloorItem(L(), mon.x, mon.y, typeof t === 'string' ? makeItem(t) : makeItem(t.t, t));
@@ -150,7 +158,7 @@ export function monsterMelee(mon) {
   G.resting = false;
   const guard = target.guardT > 0 ? target.guard : 0;
   const hit = clamp(md.acc - (target.dex - 10) * 2 - guard - armorOf(target), 10, 95);
-  if (!chance(hit / 100)) { msg(`${md.name} netrefil(a) – ${target.name} uhnul(a).`); return; }
+  if (!chance(hit / 100)) { msg(`${md.name} netrefil(a) – ${target.name} uhnul.`); return; }
   const dmg = Math.max(1, rollRange(md.atk) - rand(0, Math.ceil(armorOf(target) / 2)));
   damageMember(target, dmg);
 }
@@ -223,7 +231,7 @@ function impact(pr, cx, cy, target, wall) {
     else if (mon) msg(`${monsterName(mon)} plamenům odolá.`);
     if (cx === G.party.x && cy === G.party.y) {
       for (const m of alive()) damageMember(m, Math.max(1, Math.round(dmg / 3)), 'fire');
-      msg('Výbuch zasáhl družinu!', 'bad');
+      msg('Výbuch vás zasáhl!', 'bad');
     }
     return;
   }

@@ -115,7 +115,7 @@ const PROP_TEXT = {
   brazier: 'Železná pánev plná žhavých uhlíků. Sálá z ní teplo.',
 };
 export function propText(prop) { return prop.text || PROP_TEXT[prop.type] || ''; }
-export function clickProp(prop) {
+export function clickProp(prop, item = null) {
   const lv = L();
   const held = G.held;
   if (prop.type === 'chest' && !prop.open) {
@@ -134,7 +134,10 @@ export function clickProp(prop) {
     G.dirty = true;
     return;
   }
-  const it = takeFloorItem(lv, prop.x, prop.y);
+  // vezme se předmět, na který hráč kliknul (jinak ten navrchu)
+  const list = floorItems(lv, prop.x, prop.y);
+  const idx = item ? list.indexOf(item) : -1;
+  const it = idx >= 0 ? list.splice(idx, 1)[0] : takeFloorItem(lv, prop.x, prop.y);
   if (it) {
     G.held = it; sfx('pickup');
     msg('Vzali jste: ' + itemName(it) + '.');
@@ -228,7 +231,7 @@ export function decorTexName(dec) {
   }
 }
 
-export function clickDecor(dec) {
+export function clickDecor(dec, item = null) {
   const lv = L();
   const held = G.held;
   switch (dec.type) {
@@ -255,7 +258,8 @@ export function clickDecor(dec) {
         dec.items.push(held); G.held = null; sfx('drop');
         if (dec.want && held.t === dec.want && !dec.fired) { dec.fired = true; runActions(lv, dec.actions); }
       } else if (dec.items.length) {
-        G.held = dec.items.pop(); sfx('pickup');
+        const i = item ? dec.items.indexOf(item) : -1;
+        G.held = i >= 0 ? dec.items.splice(i, 1)[0] : dec.items.pop(); sfx('pickup');
         msg('Vzali jste: ' + itemName(G.held) + '.');
         if (dec.want && dec.onTake && !dec.items.some((i) => i.t === dec.want)) runActions(lv, dec.onTake);
       } else msg('Výklenek je prázdný.');
@@ -273,7 +277,7 @@ export function clickDecor(dec) {
       return;
     case 'fountain':
       if (held && held.t === 'waterskin') { held.charges = ITEMS.waterskin.charges; msg('Naplnili jste měch vodou.'); sfx('drink'); }
-      else if (!held) { for (const m of alive()) m.water = 100; msg('Družina se napila z pramene.', 'good'); sfx('drink'); }
+      else if (!held) { for (const m of alive()) m.water = 100; msg('Napili jste se z pramene.', 'good'); sfx('drink'); }
       else msg('Voda z pramene stéká po předmětu.');
       G.dirty = true;
       return;
@@ -281,12 +285,15 @@ export function clickDecor(dec) {
       msg(dec.text || 'Železný koš se žhavými uhlíky. Plameny tančí a vrhají stíny.');
       return;
     case 'shrine': {
-      const dead = G.party.members.filter((m) => m.dead);
-      if (!dead.length) { msg('Oltář tiše září. Nikdo z družiny jeho pomoc nepotřebuje.'); return; }
+      // jediný hrdina: svatyně uzdraví (dřív oživovala padlé členy družiny)
+      const hurt = alive().filter((m) => m.hp < m.maxHp * 0.95);
+      if (!hurt.length) { msg('Oltář tiše září. Teď jeho pomoc nepotřebujete.'); return; }
       if ((dec.uses ?? 2) <= 0) { msg('Oltář pohasl a jeho síla je vyčerpaná.'); return; }
       dec.uses = (dec.uses ?? 2) - 1;
-      for (const m of dead) { reviveMember(m); msg(`${m.name} se vrací mezi živé!`, 'good'); }
-      sfx('levelup');
+      for (const m of hurt) { m.hp = m.maxHp; m.st = m.maxSt; }
+      msg('Teplé světlo oltáře zacelilo vaše rány.', 'good');
+      sfx('heal');
+      G.dirty = true;
       return;
     }
     case 'altar':

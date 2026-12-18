@@ -13,7 +13,7 @@ export const EYE = 1.5;
 const STAIR_HEADROOM = 2.5; // výška chodby nad stupni schodů nahoru
 const STAIR_DROP = 1.6;     // o kolik klesnou schody dolů v rámci svého políčka
 // výklenek ve zdi: šířka a výška otvoru, výška dna nad podlahou, hloubka
-const ALCOVE_W = 1.0, ALCOVE_H = 0.8, ALCOVE_SILL = 0.85, ALCOVE_D = 0.5;
+export const ALCOVE_W = 1.0, ALCOVE_H = 0.8, ALCOVE_SILL = 0.85, ALCOVE_D = 0.5;
 
 export const cellX = (x) => (x + 0.5) * SIZE;
 export const cellZ = (y) => (y + 0.5) * SIZE;
@@ -114,7 +114,7 @@ export class DungeonView {
         // podlaha
         if (c === 'O') this.pit(x, y);
         else if (c === '>') this.stairs(x, y, true);
-        else w.addPlane(X, 0, Z, SIZE, SIZE, floorTex);
+        else tag(w.addPlane(X, 0, Z, SIZE, SIZE, floorTex), { kind: 'floor', x, y });
         // strop
         if (c === '<') this.stairs(x, y, false);
         else w.addPlane(X, HEIGHT, Z, SIZE, SIZE, ceilTex).setRotation(Math.PI, 0, 0);
