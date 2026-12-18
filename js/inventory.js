@@ -1,29 +1,66 @@
 // Inventář hrdiny: sloty výbavy a batohu, předmět držený kurzorem (G.held), ústa a oko.
-// Slot se označuje řetězcem: 'handR', 'handL', 'head', 'neck', 'body', 'legs', 'feet', 'pack0'…'pack11'.
-import { G, msg } from './state.js';
+// Slot se označuje řetězcem: 'handR', 'handL', 'head', 'neck', 'body', 'legs', 'feet',
+// 'pack0'…'pack11' (batoh) a 'quick0'…'quick2' (rychlé sloty v postranním panelu).
+import { G, L, msg } from './state.js';
 import { ITEMS, makeItem, itemName } from './items.js';
-import { useConsumable } from './party.js';
+import { useConsumable, QUICK_SIZE } from './party.js';
 import { ACTIONS } from './combat.js';
+import { addFloorItem } from './map.js';
+import { refreshPlates } from './mechanisms.js';
 import { sfx } from './audio.js';
 
-export const EQUIP_SLOTS = ['handR', 'handL', 'head', 'neck', 'body', 'legs', 'feet'];
-
 function hero() { return G.party.members[0]; }
+
+// rychlé sloty: starší uložené hry je nemají, doplní se prázdné
+function quick(m) {
+  if (!m.quick) m.quick = new Array(QUICK_SIZE).fill(null);
+  return m.quick;
+}
 
 export function slotItem(id) {
   const m = hero();
   if (id.startsWith('pack')) return m.pack[+id.slice(4)] || null;
+  if (id.startsWith('quick')) return quick(m)[+id.slice(5)] || null;
   return m.slots[id] || null;
 }
 
 function setSlot(id, it) {
   const m = hero();
-  if (id.startsWith('pack')) m.pack[+id.slice(4)] = it; else m.slots[id] = it;
+  if (id.startsWith('pack')) m.pack[+id.slice(4)] = it;
+  else if (id.startsWith('quick')) quick(m)[+id.slice(5)] = it;
+  else m.slots[id] = it;
 }
 
 export function slotAllowed(id, it) {
-  if (!it || id === 'handR' || id === 'handL' || id.startsWith('pack')) return true;
+  if (!it || id === 'handR' || id === 'handL' || id.startsWith('pack') || id.startsWith('quick')) return true;
   return ITEMS[it.t].slot === id;
+}
+
+// ikona batohu: držený předmět do batohu (stejné kusy se sloučí, jinak první volné místo)
+export function storeHeld() {
+  const it = G.held, m = hero();
+  if (!it) return false;
+  const same = it.count ? m.pack.find((p) => p && p.t === it.t && p.count) : null;
+  if (same) same.count += it.count;
+  else {
+    const i = m.pack.findIndex((p) => !p);
+    if (i < 0) { msg('Batoh je plný.'); return false; }
+    m.pack[i] = it;
+  }
+  msg('Uloženo do batohu: ' + itemName(it) + '.');
+  G.held = null; sfx('drop'); G.dirty = true;
+  return true;
+}
+
+// ikona „na zem“: držený předmět se položí na políčko, kde hrdina stojí
+export function dropHeld() {
+  const it = G.held;
+  if (!it) { msg('Přetáhněte sem předmět, který chcete položit na zem.'); return; }
+  const p = G.party, lv = L();
+  addFloorItem(lv, p.x, p.y, it);
+  G.held = null; sfx('drop'); G.dirty = true;
+  msg('Položili jste na zem: ' + itemName(it) + '.');
+  refreshPlates(lv);
 }
 
 // klik do slotu: držený předmět se vloží (případně prohodí s tím, co tam je), nebo se obsah vezme

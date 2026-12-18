@@ -10,6 +10,8 @@ import { decorCanvas, plateCanvas } from './textures.js';
 export const SIZE = 2;
 export const HEIGHT = 3;
 export const EYE = 1.5;
+// 3D pohled leží vpravo od postranního panelu (plátno 960×600 = panel 160 + pohled 800)
+export const VIEW_X = 160, VIEW_W = 800;
 const STAIR_HEADROOM = 2.5; // výška chodby nad stupni schodů nahoru
 const STAIR_DROP = 1.6;     // o kolik klesnou schody dolů v rámci svého políčka
 // výklenek ve zdi: šířka a výška otvoru, výška dna nad podlahou, hloubka
@@ -63,7 +65,7 @@ export class DungeonView {
     this.lv = lv;
     const lt = lv.lighting || {};
     // svět se kreslí ve dvojnásobném rozlišení a zmenší se (ostřejší hrany)
-    const w = this.world = scene.add.world3D(400, 300, 1600, 1200).setScale(0.5).setDepth(0);
+    const w = this.world = scene.add.world3D(VIEW_X + 400, 300, 1600, 1200).setScale(0.5).setDepth(0);
     w.setBackgroundColor(hexColor(lt.background, 0x050407));
     w.setAmbientColor(hexColor(lt.ambient, 0x2e2c34));
     w.setFog(hexColor(lt.fog, 0x050407), lt.fogNear ?? 6, lt.fogFar ?? 26);

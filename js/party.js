@@ -7,6 +7,7 @@ import { sfx } from './audio.js';
 export const SKILLS = { boj: 'Boj', strelba: 'Střelba', magie: 'Magie', vira: 'Víra' };
 export const SLOT_NAMES = { handR: 'Pravá ruka', handL: 'Levá ruka', head: 'Hlava', neck: 'Krk', body: 'Tělo', legs: 'Nohy', feet: 'Chodidla' };
 export const PACK_SIZE = 12;
+export const QUICK_SIZE = 3;
 
 const XP_TABLE = [0, 60, 180, 420, 900, 1860, 3780, 7600, 15000];
 export function levelFromXp(xp) { let l = 1; while (l < XP_TABLE.length && xp >= XP_TABLE[l]) l++; return l; }
@@ -20,6 +21,7 @@ function member(o) {
     food: 90, water: 90,
     skills: {}, slots: { handR: null, handL: null, head: null, neck: null, body: null, legs: null, feet: null },
     pack: new Array(PACK_SIZE).fill(null),
+    quick: new Array(QUICK_SIZE).fill(null),   // rychlé sloty v postranním panelu
     cd: 0, cdMax: 1, dead: false, flash: 0, lastDmg: 0, guard: 0, guardT: 0,
   };
   for (const s of Object.keys(SKILLS)) m.skills[s] = xpForLevel(o.skills[s] || 0);
@@ -60,6 +62,7 @@ export function load(m) {
   let w = 0;
   for (const it of Object.values(m.slots)) if (it) w += ITEMS[it.t].weight * (it.count || 1);
   for (const it of m.pack) if (it) w += ITEMS[it.t].weight * (it.count || 1);
+  for (const it of m.quick || []) if (it) w += ITEMS[it.t].weight * (it.count || 1);
   return w;
 }
 export function maxLoad(m) { return m.str * 2.2 + 8; }

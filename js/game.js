@@ -6,7 +6,7 @@ import { initTextures, TEX } from './textures.js';
 import { fetchLevel, buildLevel, isPassable, monsterAt, floorItems, addFloorItem, takeFloorItem } from './map.js';
 import { createHero, partySecond, alive, maxLoad, load, damageMember } from './party.js';
 import { ITEMS, itemName } from './items.js';
-import { clickSlot, feedHeld, examineHeld } from './inventory.js';
+import { clickSlot, feedHeld, examineHeld, storeHeld, dropHeld } from './inventory.js';
 import { updateEffects, updateProjectiles, performAction, actionsFor, throwItem } from './combat.js';
 import { updateMonsters, monsterName } from './monsters.js';
 import { updateDoors, checkPartyCell, setChangeLevel, refreshPlates, animateDoorVisuals, animatePropVisuals, clickDecor, clickProp, setDoor, monsterMoved } from './mechanisms.js';
@@ -131,16 +131,17 @@ class DungeonScene extends Phaser.Scene {
     this.look = { yaw: 0, pitch: 0, drag: false, lx: 0, ly: 0 };
 
     this.hud = new Hud(this, {
-      hero: () => {
-        // jídlo nebo lektvar v ruce + klik na hrdinu = sníst / vypít (jako přiložit k ústům)
-        if (G.held && ['food', 'drink', 'potion'].includes(ITEMS[G.held.t].kind)) feedHeld();
-        else this.toggleInventory();
-      },
+      hero: () => this.toggleInventory(),
       fullscreen: () => this.scale.toggleFullscreen(),
       overlay: (kind) => this.overlayClick(kind),
       slot: (id) => { if (!G.over) clickSlot(id); },
-      mouth: () => { if (!G.over) feedHeld(); },
-      eye: () => this.hud.setExamined(examineHeld()),
+      special: (id) => {
+        if (G.over || this.fall) return;
+        if (id === 'mouth') feedHeld();
+        else if (id === 'eye') this.hud.setExamined(examineHeld());
+        else if (id === 'floor') dropHeld();
+        else if (id === 'bag') { if (G.held) storeHeld(); else this.toggleInventory(); }
+      },
       action: (i) => this.heroAction(i),
       canLoad: () => hasSave(),
     });
@@ -612,7 +613,7 @@ async function boot() {
   }
   new Phaser.Game({
     type: Phaser.WEBGL,
-    width: 800,
+    width: 960,
     height: 600,
     parent: 'game',
     backgroundColor: '#000000',
