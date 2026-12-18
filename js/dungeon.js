@@ -12,6 +12,8 @@ export const HEIGHT = 3;
 export const EYE = 1.5;
 const STAIR_HEADROOM = 2.5; // výška chodby nad stupni schodů nahoru
 const STAIR_DROP = 1.6;     // o kolik klesnou schody dolů v rámci svého políčka
+// výklenek ve zdi: šířka a výška otvoru, výška dna nad podlahou, hloubka
+const ALCOVE_W = 1.0, ALCOVE_H = 0.8, ALCOVE_SILL = 0.85, ALCOVE_D = 0.5;
 
 export const cellX = (x) => (x + 0.5) * SIZE;
 export const cellZ = (y) => (y + 0.5) * SIZE;
@@ -23,7 +25,7 @@ export const dirYaw = (d) => -d * Math.PI / 2;
 const isSolid = (c) => c === '#' || c === ' ' || c === 'L';
 const DOOR_TEX = { wood: 'door', iron: 'door_iron', rune: 'door_rune' };
 // dekorace, které mají vlastní 3D model (ostatní jsou obrázek na zdi)
-const MODELLED = new Set(['lever', 'button', 'firebowl']);
+const MODELLED = new Set(['lever', 'button', 'firebowl', 'alcove']); // alcove = otvor ve zdi (alcoveWall)
 
 function hexColor(s, def) {
   if (typeof s === 'number') return s;
@@ -87,6 +89,11 @@ export class DungeonView {
     const floorTex = lv.floorTex || 'floor';
     const ceilTex = lv.ceilTex || 'ceiling';
     const open = (x, y) => !isSolid(charAt(lv, x, y));
+    // výklenky: políčko zdi s výklenkem se staví z ploch, aby v něm mohl být skutečný otvor
+    const alcoves = {};
+    for (const dec of Object.values(lv.decor)) {
+      if (dec.type === 'alcove') (alcoves[key(dec.wx, dec.wy)] ||= []).push(dec);
+    }
 
     for (let y = 0; y < lv.h; y++) {
       for (let x = 0; x < lv.w; x++) {
@@ -94,7 +101,9 @@ export class DungeonView {
         const X = cellX(x), Z = cellZ(y);
         if (isSolid(c)) {
           // zeď stačí tam, kde na ni jde odněkud vidět
-          if ([0, 1, 2, 3].some((d) => open(x + DX[d], y + DY[d]))) this.wallBox(x, y);
+          const seen = [0, 1, 2, 3].filter((d) => open(x + DX[d], y + DY[d]));
+          if (alcoves[key(x, y)] && c === '#') this.alcoveWall(x, y, seen, alcoves[key(x, y)]);
+          else if (seen.length) this.wallBox(x, y);
           continue;
         }
         if (c === 'S' || c === 'F') {
@@ -134,6 +143,39 @@ export class DungeonView {
   wallBox(x, y) {
     return this.world.addBox(cellX(x), HEIGHT / 2, cellZ(y), SIZE, HEIGHT, SIZE, this.wallTex(x, y))
       .setTextureRepeat(1, HEIGHT / SIZE);
+  }
+
+  // Políčko zdi s výklenkem: místo kvádru čtyři svislé stěny (jen ty, na které je vidět).
+  // Stěna s výklenkem se skládá ze čtyř dílů kolem otvoru, textura přes ně plynule navazuje.
+  // Za otvorem je prohlubeň: dno, strop, boky a zadní stěna, směrem dovnitř tmavší.
+  alcoveWall(x, y, faces, decs) {
+    const w = this.world, tex = this.wallTex(x, y);
+    const byFace = {};
+    for (const dec of decs) byFace[dec.face] = dec;
+    for (const f of faces) {
+      const c = w.addContainer(cellX(x) + DX[f] * SIZE / 2, 0, cellZ(y) + DY[f] * SIZE / 2);
+      c.rotationY = FACE_ROT[f]; // místní +z míří ze zdi ven, místní x vede podél stěny
+      // kus stěny: u0..u1 podél stěny (0 = levý okraj při pohledu zvenku), v0..v1 výška
+      const piece = (u0, u1, v0, v1) => c.add(w.addQuad((u0 + u1) / 2 - SIZE / 2, (v0 + v1) / 2, 0, u1 - u0, v1 - v0, tex)
+        .setTextureRepeat((u1 - u0) / SIZE, (v1 - v0) / SIZE)
+        .setTextureScroll(u0 / SIZE, (HEIGHT - v1) / SIZE));
+      const dec = byFace[f];
+      if (!dec) { piece(0, SIZE, 0, HEIGHT); continue; }
+      const l = (SIZE - ALCOVE_W) / 2, r = l + ALCOVE_W, b = ALCOVE_SILL, t = ALCOVE_SILL + ALCOVE_H;
+      piece(0, SIZE, 0, b); piece(0, SIZE, t, HEIGHT); piece(0, l, b, t); piece(r, SIZE, b, t);
+      // prohlubeň (v místních souřadnicích: otvor je x -W/2..W/2, hloubka do -z)
+      const D = ALCOVE_D, W = ALCOVE_W, H = ALCOVE_H, cy = b + H / 2;
+      // textura uvnitř ve stejném měřítku jako na zdi; zadní stěna a strop jsou nejtmavší
+      c.add(w.addQuad(0, cy, -D, W, H, tex).setTint(0x909090).setTextureRepeat(W / SIZE, H / SIZE));
+      for (const s of [-1, 1]) {
+        c.add(w.addQuad(s * W / 2, cy, -D / 2, D, H, tex).setRotation(0, -s * Math.PI / 2, 0)
+          .setTint(0xa8a8a8).setTextureRepeat(D / SIZE, H / SIZE));
+      }
+      c.add(w.addPlane(0, b, -D / 2, W, D, tex).setTint(0xc0c0c0).setTextureRepeat(W / SIZE, D / SIZE));
+      c.add(w.addPlane(0, t, -D / 2, W, D, tex).setRotation(Math.PI, 0, 0).setTint(0x707070)
+        .setTextureRepeat(W / SIZE, D / SIZE));
+      tag(c, { kind: 'decor', dec });
+    }
   }
 
   // otevřená jáma: šachta dolů a tma; zavřená: poklop v úrovni podlahy

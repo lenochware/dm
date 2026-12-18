@@ -1,10 +1,10 @@
 // Hlubiny Šedé věže – prototyp ve Phaseru 4 (World3D). Vstupní bod, scéna, pohyb a herní smyčka.
 import Phaser from './lib/phaser.esm.min.js';
 import { G, L, msg } from './state.js';
-import { DX, DY, TICK_MS, turnLeft, turnRight, opposite, setNextId } from './util.js';
+import { DX, DY, TICK_MS, turnLeft, turnRight, opposite, setNextId, rand } from './util.js';
 import { initTextures, TEX } from './textures.js';
 import { fetchLevel, buildLevel, isPassable, monsterAt } from './map.js';
-import { createHero, partySecond, alive, maxLoad, load } from './party.js';
+import { createHero, partySecond, alive, maxLoad, load, damageMember } from './party.js';
 import { itemName } from './items.js';
 import { updateEffects } from './combat.js';
 import { updateDoors, checkPartyCell, setChangeLevel, refreshPlates, animateDoorVisuals, clickDecor, setDoor, propText } from './mechanisms.js';
@@ -30,6 +30,8 @@ const LOOK_MAX_YAW = 2.0, LOOK_MAX_PITCH = 0.75;
 const CAM_BACK = 0.55;
 // ladicí klávesy (N = procházení zdmi) fungují jen s ?debug v adrese
 const DEBUG = new URLSearchParams(location.search).has('debug');
+// pád do jámy: propadnutí (s), volný pád (s), zrychlení (jednotky/s²), dopad (s) a jeho hloubka
+const FALL_TIP = 0.1, FALL_TIME = 0.45, FALL_G = 22, LAND_TIME = 0.4, LAND_DIP = 0.5;
 
 // Textury z ukázek Phaseru (textures/phaser-examples, mimo git). Když chybí, použije se procedurální.
 const TEX_FILES = {
@@ -148,6 +150,7 @@ class DungeonScene extends Phaser.Scene {
       shield: 0, shieldT: 0, resting: false, over: false, won: false, knownSpells: [], dirty: true, started: true });
     this.hud.clearLog();
     this.overShown = this.wonShown = false;
+    this.fall = null;
     this.enterLevel();
   }
 
@@ -176,6 +179,12 @@ class DungeonScene extends Phaser.Scene {
 
   changeLevel(idx, x, y, dir, fell) {
     if (!G.levels[idx]) { msg('Dál už cesta nevede.'); return; }
+    // pád do jámy: nejdřív animace pádu šachtou, patro se přepne až ve tmě (viz updateFall)
+    if (fell && !this.fall) {
+      this.fall = { t: 0, phase: 'fall', to: [idx, x, y, dir] };
+      this.queued = null;
+      return;
+    }
     G.li = idx;
     const lv = L();
     if (!isPassable(lv, x, y)) {
@@ -187,7 +196,35 @@ class DungeonScene extends Phaser.Scene {
     p.x = x; p.y = y; p.dir = dir;
     G.projectiles = []; G.effects = [];
     this.enterLevel();
-    if (fell) msg('Dopadli jste tvrdě na kamennou zem.', 'bad');
+    if (fell) {
+      msg('Dopadli jste tvrdě na kamennou zem.', 'bad');
+      for (const m of alive()) damageMember(m, rand(3, 8));
+    }
+  }
+
+  // Pád do jámy: propadnutí (náklon dolů), volný pád šachtou se ztmavnutím, přepnutí patra,
+  // dopad (podlomení v kolenou, zatřesení, rudý záblesk). Vrací [posun výšky oka, náklon, třes].
+  updateFall(delta) {
+    const f = this.fall;
+    if (!f) return [0, 0, 0];
+    f.t += Math.min(delta, 50) / 1000;
+    if (f.phase === 'fall') {
+      const tilt = -0.18 * Math.min(1, f.t / FALL_TIP);
+      const ft = Math.max(0, f.t - FALL_TIP);
+      if (ft > 0 && !f.fading) { f.fading = true; this.cameras.main.fadeOut(FALL_TIME * 700, 0, 0, 0); }
+      if (ft >= FALL_TIME) {
+        f.phase = 'land'; f.t = 0;
+        this.changeLevel(...f.to, true);
+        this.cameras.main.flash(260, 110, 0, 0);
+        return [-LAND_DIP, 0, 0];
+      }
+      return [-0.5 * FALL_G * ft * ft, tilt, 0];
+    }
+    // dopad: rychle dolů, pomalu zpět nahoru
+    const k = f.t / LAND_TIME;
+    if (k >= 1) { this.fall = null; return [0, 0, 0]; }
+    const dip = k < 0.15 ? 1 : Math.pow(1 - (k - 0.15) / 0.85, 2);
+    return [-LAND_DIP * dip, 0, 0.03 * (1 - k)];
   }
 
   overlayClick(kind) {
@@ -314,7 +351,7 @@ class DungeonScene extends Phaser.Scene {
 
   handleKeys() {
     if (this.paused || G.over || G.won) { this.queued = null; return; }
-    if (!this.moveReady()) return;
+    if (this.fall || !this.moveReady()) return;
     let act = this.queued;
     this.queued = null;
     if (!act) {
@@ -423,7 +460,9 @@ class DungeonScene extends Phaser.Scene {
     const c = this.cam;
     // kamera stojí kousek za středem buňky, aby zeď přímo před hrdinou nezabrala celý obraz
     const bx = Math.sin(c.yaw) * CAM_BACK, bz = Math.cos(c.yaw) * CAM_BACK;
-    this.view.setCamera(c.x + bx, EYE, c.z + bz, c.yaw + l.yaw, l.pitch);
+    const [fdy, fpitch, shake] = this.updateFall(delta);
+    const jx = shake ? (Math.random() - 0.5) * shake : 0, jy = shake ? (Math.random() - 0.5) * shake : 0;
+    this.view.setCamera(c.x + bx, EYE + fdy, c.z + bz, c.yaw + l.yaw + jx, l.pitch + fpitch + jy);
     this.view.update(time, delta);
     this.hud.update(time, this.paused);
 

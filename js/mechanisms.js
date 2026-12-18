@@ -186,7 +186,6 @@ export function checkPartyCell(fromTrap = false) {
   if (c === 'O' && (lv.pits[k]?.open ?? true)) {
     msg(fromTrap ? 'Podlaha se pod vámi propadla!' : 'Spadli jste do jámy!', 'bad');
     sfx('fall');
-    for (const m of alive()) damageMember(m, rand(3, 8));
     changeLevelFn(lv.index + 1, p.x, p.y, p.dir, true);
     return;
   }
