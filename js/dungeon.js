@@ -185,9 +185,11 @@ export class DungeonView {
     const w = this.world, X = cellX(x), Z = cellZ(y);
     const pit = this.lv.pits[key(x, y)] || { open: true };
     const tex = this.wallTex(x, y);
-    for (let d = 0; d < 4; d++) this.innerWall(X, Z, d, -HEIGHT, 0, tex);
-    w.addPlane(X, -HEIGHT, Z, SIZE, SIZE, this.lv.floorTex || 'floor').setTint(0x202020);
-    const lid = w.addPlane(X, 0, Z, SIZE, SIZE, 'ceiling').setTint(0x8a7a6a);
+    // klik do jámy (stěny, dno, víko) = klik na podlahu políčka, aby šlo předmět do jámy upustit
+    const data = { kind: 'floor', x, y };
+    for (let d = 0; d < 4; d++) tag(this.innerWall(X, Z, d, -HEIGHT, 0, tex), data);
+    tag(w.addPlane(X, -HEIGHT, Z, SIZE, SIZE, this.lv.floorTex || 'floor').setTint(0x202020), data);
+    const lid = tag(w.addPlane(X, 0, Z, SIZE, SIZE, 'ceiling').setTint(0x8a7a6a), data);
     this.pits.push({ p: pit, lid });
   }
 
@@ -415,6 +417,12 @@ export class DungeonView {
       frame: 'white', lifespan: { min: 3000, max: 6000 }, speed: { min: 0.02, max: 0.12 },
       zone: { x: 12, y: HEIGHT, z: 12 }, size: 0.03, scale: { min: 0.5, max: 1.5 },
       alpha: { start: 0.45, end: 0 }, tint: 0xffe0b0, frequency: 25, maxParticles: 400, blendMode: 'ADD',
+    });
+    // zánik nepřítele: světlé jiskry se rozletí a stoupají vzhůru
+    this.puff = w.addParticles(0, 0, 0, 'flares', {
+      frame: ['white', 'yellow'], emitting: false, lifespan: { min: 600, max: 1500 }, speed: { min: 0.3, max: 1.4 },
+      spread: 70, zone: { x: 0.35, y: 0.45, z: 0.35 }, size: { start: 0.16, end: 0 },
+      tint: { start: 0xfff4dc, end: 0xc08040 }, alpha: { start: 1, end: 0 }, maxParticles: 600, blendMode: 'ADD',
     });
     // jiskry teleportů
     this.spark = w.addParticles(0, 0, 0, 'flares', {

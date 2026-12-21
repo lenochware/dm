@@ -6,7 +6,7 @@ import { ITEMS, makeItem, itemName } from './items.js';
 import { useConsumable, QUICK_SIZE } from './party.js';
 import { ACTIONS } from './combat.js';
 import { addFloorItem } from './map.js';
-import { refreshPlates } from './mechanisms.js';
+import { itemLanded } from './mechanisms.js';
 import { sfx } from './audio.js';
 
 function hero() { return G.party.members[0]; }
@@ -60,7 +60,7 @@ export function dropHeld() {
   addFloorItem(lv, p.x, p.y, it);
   G.held = null; sfx('drop'); G.dirty = true;
   msg('Položili jste na zem: ' + itemName(it) + '.');
-  refreshPlates(lv);
+  itemLanded(lv, p.x, p.y);
 }
 
 // klik do slotu: držený předmět se vloží (případně prohodí s tím, co tam je), nebo se obsah vezme

@@ -508,7 +508,7 @@ export class Hud {
     if (!G.started) return;
     this.drawHero();
     this.levelName.setText(L().name);
-    this.status.setText(paused && !this.isOverlay() && !this.inv.visible && !this.help.visible ? 'Pozastaveno (P)' : G.resting ? 'Odpočinek… (R)' : '');
+    this.status.setText(paused && !this.isOverlay() && !this.inv.visible && !this.help.visible ? 'Pozastaveno (P)' : G.resting ? 'Odpočinek… (R)' : G.god ? 'Nesmrtelnost (G)' : '');
     if (this.mapVisible && now - this.mapTime > 120) { this.mapTime = now; this.drawMinimap(); }
     this.updateLog(now);
     this.drawSlots();

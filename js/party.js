@@ -86,6 +86,7 @@ export function gainXp(m, skill, amount) {
 
 export function damageMember(m, dmg, kind = 'hit') {
   if (m.dead) return;
+  if (G.god) dmg = 0; // ladicí nesmrtelnost (klávesa G s ?debug)
   m.hp -= dmg; m.flash = 4; m.lastDmg = dmg;
   G.dirty = true;
   if (m.hp <= 0) killMember(m);

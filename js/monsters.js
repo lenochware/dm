@@ -5,15 +5,18 @@ import { isPassable, monsterAt, charAt, pitOpen } from './map.js';
 import { monsterMelee, fireProjectile } from './combat.js';
 import { sfx } from './audio.js';
 
+// speed = ticků (~166 ms) na jeden krok při pronásledování (bez cíle chodí dvakrát pomaleji)
+// notice = na kolik polí si nepřítel všimne hrdiny, kterého vidí (pak ho sleduje až na sight)
+// sleep = šance, že na začátku spí (v datech patra lze přebít "asleep": true/false)
 export const MONSTERS = {
-  rat:    { name: 'Tunelová krysa', hp: 12, atk: [1, 4], acc: 55, def: 10, armor: 0, speed: 4, atkCd: 6, xp: 10, size: 0.55, sight: 5 },
-  slug:   { name: 'Jeskynní slimák', hp: 24, atk: [2, 7], acc: 50, def: 0, armor: 1, speed: 9, atkCd: 9, xp: 16, size: 0.75, sight: 4 },
-  spore:  { name: 'Sporová hlíza', hp: 30, atk: [2, 5], acc: 50, def: 0, armor: 1, speed: 11, atkCd: 11, xp: 24, size: 0.8, sight: 5,
+  rat:    { name: 'Tunelová krysa', hp: 12, atk: [1, 4], acc: 55, def: 10, armor: 0, speed: 10, atkCd: 6, xp: 10, size: 0.55, sight: 5, notice: 3, sleep: 0.3 },
+  slug:   { name: 'Jeskynní slimák', hp: 24, atk: [2, 7], acc: 50, def: 0, armor: 1, speed: 18, atkCd: 9, xp: 16, size: 0.75, sight: 4, notice: 2, sleep: 0.6 },
+  spore:  { name: 'Sporová hlíza', hp: 30, atk: [2, 5], acc: 50, def: 0, armor: 1, speed: 24, atkCd: 11, xp: 24, size: 0.8, sight: 5, notice: 3, sleep: 1,
             ranged: { proj: 'spore', dmg: [3, 7], cd: 16, range: 4 } },
-  warden: { name: 'Kostěný strážce', hp: 42, atk: [4, 10], acc: 65, def: 18, armor: 3, speed: 5, atkCd: 8, xp: 40, size: 0.95, sight: 6 },
-  wisp:   { name: 'Žhavá bludička', hp: 18, atk: [2, 5], acc: 60, def: 25, armor: 0, speed: 3, atkCd: 8, xp: 30, size: 0.5, z: 0.35, sight: 6,
+  warden: { name: 'Kostěný strážce', hp: 42, atk: [4, 10], acc: 65, def: 18, armor: 3, speed: 12, atkCd: 8, xp: 40, size: 0.95, sight: 6, notice: 4, sleep: 0.5 },
+  wisp:   { name: 'Žhavá bludička', hp: 18, atk: [2, 5], acc: 60, def: 25, armor: 0, speed: 6, atkCd: 8, xp: 30, size: 0.5, z: 0.35, sight: 6, notice: 5,
             ranged: { proj: 'ember', dmg: [3, 8], cd: 11, range: 5 }, flee: 0.35, fireImmune: true },
-  golem:  { name: 'Žulový obr', hp: 140, atk: [8, 18], acc: 70, def: 5, armor: 6, speed: 7, atkCd: 10, xp: 160, size: 1.15, sight: 6, fearless: true },
+  golem:  { name: 'Žulový obr', hp: 140, atk: [8, 18], acc: 70, def: 5, armor: 6, speed: 15, atkCd: 10, xp: 160, size: 1.15, sight: 6, notice: 3, sleep: 1, fearless: true },
 };
 
 export function createMonster(t, x, y, opts = {}) {
@@ -23,6 +26,7 @@ export function createMonster(t, x, y, opts = {}) {
     hp: opts.hp || d.hp, maxHp: opts.hp || d.hp,
     cd: 0, mcd: rand(0, d.speed), rcd: rand(4, 10),
     hunting: false, lastX: x, lastY: y,
+    asleep: opts.asleep ?? chance(d.sleep || 0),
     hurt: 0, atkAnim: 0, fear: 0, stun: 0,
     drops: opts.drops || [],
     guard: !!opts.guard,  // strážce se nevzdaluje od místa
@@ -120,9 +124,18 @@ export function updateMonsters(onMove) {
     if (m.stun > 0) { m.stun--; continue; }
 
     const dist = Math.abs(m.x - p.x) + Math.abs(m.y - p.y);
+    if (m.asleep) {
+      // spící nepřítel se probudí, když hrdina postává hned vedle (nebo hlukem, viz makeNoise)
+      if (dist <= 1 && chance(0.2)) wakeMonster(m);
+      continue;
+    }
     const sees = canSee(lv, m, p.x, p.y, d.sight);
-    if (sees || dist <= 2) {
-      if (!m.hunting && dist <= d.sight) sfx('growl', m.t);
+    // dokud hrdinu nesleduje, všimne si ho jen zblízka
+    if ((sees && dist <= (m.hunting ? d.sight : d.notice ?? 3)) || dist <= 1) {
+      if (!m.hunting) {
+        sfx('growl', m.t);
+        m.cd = Math.max(m.cd, 3); m.mcd = Math.max(m.mcd, 3); // chvilka na reakci
+      }
       m.hunting = true; m.lastX = p.x; m.lastY = p.y;
     }
 
@@ -141,7 +154,7 @@ export function updateMonsters(onMove) {
       continue;
     }
     if (m.mcd > 0) continue;
-    m.mcd = d.speed;
+    m.mcd = m.hunting || fleeing ? d.speed : d.speed * 2;
 
     let step = null;
     if (fleeing && dist < 6) step = stepAway(lv, m, p.x, p.y);
@@ -149,12 +162,33 @@ export function updateMonsters(onMove) {
       step = stepToward(lv, m, m.lastX, m.lastY);
       if (m.guard && step && Math.abs(step.x - m.homeX) + Math.abs(step.y - m.homeY) > 4) step = null;
       if (!step && m.x === m.lastX && m.y === m.lastY) m.hunting = false;
-    } else if (!m.hunting && chance(0.25) && !m.guard) {
+    } else if (!m.hunting && chance(0.2) && !m.guard) {
       const dd = rand(0, 3);
       const nx = m.x + DX[dd], ny = m.y + DY[dd];
       if (canMonsterEnter(lv, nx, ny) && Math.abs(nx - m.homeX) + Math.abs(ny - m.homeY) <= 4) step = { x: nx, y: ny };
     }
     if (step && canMonsterEnter(lv, step.x, step.y)) moveMonster(lv, m, step.x, step.y, onMove);
+  }
+}
+
+export function wakeMonster(m) {
+  if (!m.asleep) return;
+  m.asleep = false;
+  m.cd = Math.max(m.cd, 4); m.mcd = Math.max(m.mcd, 4); // probouzí se pomalu
+  const p = G.party;
+  if (Math.abs(m.x - p.x) + Math.abs(m.y - p.y) <= 4) msg(MONSTERS[m.t].name + ' se probouzí.');
+}
+
+// hluk na (x,y): spící nepřátelé do vzdálenosti r se s šancí p (klesající se vzdáleností) probudí;
+// tichý hluk (kroky) slyší jen ti, kdo na místo vidí
+export function makeNoise(x, y, r, p, quiet = false) {
+  const lv = L();
+  for (const m of lv.monsters) {
+    if (!m.asleep || m.hp <= 0) continue;
+    const dist = Math.abs(m.x - x) + Math.abs(m.y - y);
+    if (dist > r) continue;
+    if (quiet && !canSee(lv, m, x, y, r)) continue;
+    if (chance(p * (r + 1 - dist) / r)) wakeMonster(m);
   }
 }
 

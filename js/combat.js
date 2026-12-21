@@ -2,7 +2,7 @@
 import { G, L, msg } from './state.js';
 import { DX, DY, rand, chance, clamp, opposite } from './util.js';
 import { ITEMS, makeItem, itemName } from './items.js';
-import { MONSTERS, monsterName } from './monsters.js';
+import { MONSTERS, monsterName, makeNoise } from './monsters.js';
 import { monsterAt, isPassable, addFloorItem, charAt, doorAt } from './map.js';
 import { alive, armorOf, damageMember, gainXp, pickTarget, skillLevel } from './party.js';
 import { itemLanded, setDoor } from './mechanisms.js';
@@ -127,11 +127,12 @@ export function throwItem(m, it) {
 }
 
 export function damageMonster(mon, dmg, member, skill) {
-  mon.hp -= dmg; mon.hurt = 3; mon.hunting = true;
+  mon.hp -= dmg; mon.hurt = 3; mon.hunting = true; mon.asleep = false;
   mon.lastX = G.party.x; mon.lastY = G.party.y;
   G.effects.push({ spr: 'hitnum', text: String(dmg), x: mon.x + 0.5, y: mon.y + 0.5, ttl: 6 });
   if (member) gainXp(member, skill, Math.min(dmg, 12));
   if (mon.hp <= 0) killMonster(mon, member, skill);
+  makeNoise(mon.x, mon.y, 4, 0.5); // boj budí okolí
 }
 
 export function killMonster(mon, member, skill) {
@@ -139,7 +140,7 @@ export function killMonster(mon, member, skill) {
   mon.hp = 0;
   msg(`${md.name} je poražen(a).`, 'good');
   sfx('mdeath');
-  G.effects.push({ spr: 'fog', x: mon.x + 0.5, y: mon.y + 0.5, ttl: 5, size: md.size });
+  G.effects.push({ spr: 'poof', x: mon.x + 0.5, y: mon.y + 0.5, ttl: 6, size: md.size, z: md.z || 0, fire: !!md.fireImmune });
   if (member) gainXp(member, skill, md.xp);
   else for (const m of alive()) gainXp(m, 'boj', md.xp / 4);
   for (const t of mon.drops) addFloorItem(L(), mon.x, mon.y, typeof t === 'string' ? makeItem(t) : makeItem(t.t, t));
@@ -229,6 +230,7 @@ function impact(pr, cx, cy, target, wall) {
     const mon = monsterAt(lv, cx, cy);
     if (mon && !MONSTERS[mon.t].fireImmune) damageMonster(mon, dmg, pr.member, 'magie');
     else if (mon) msg(`${monsterName(mon)} plamenům odolá.`);
+    makeNoise(cx, cy, 5, 0.9);
     if (cx === G.party.x && cy === G.party.y) {
       for (const m of alive()) damageMember(m, Math.max(1, Math.round(dmg / 3)), 'fire');
       msg('Výbuch vás zasáhl!', 'bad');

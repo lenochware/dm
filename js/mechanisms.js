@@ -32,7 +32,11 @@ export function runActions(lv, actions) {
           const p = lv.pits[ref.k];
           p.open = a.do === 'open' ? true : a.do === 'close' ? false : !p.open;
           sfx('thud');
-          if (p.open) checkPartyCell(true);
+          if (p.open) {
+            const [px, py] = ref.k.split(',').map(Number);
+            dropPitItems(lv, px, py);
+            checkPartyCell(true);
+          }
         } else if (ref.kind === 'secret') {
           const s = lv.secrets[ref.k];
           const open = a.do === 'open' ? true : a.do === 'close' ? false : lv.grid[s.y][s.x] === 'S';
@@ -81,7 +85,30 @@ export function refreshPlates(lv) {
   }
 }
 
-export function itemLanded(lv) { refreshPlates(lv); }
+// pod jámou je patro lv.pitsTo (nepovinné v datech patra), jinak následující
+export function pitBelow(lv) { return lv.pitsTo ?? lv.index + 1; }
+
+// předměty ležící na otevřené jámě propadnou do patra pod ní (na stejné souřadnice)
+export function dropPitItems(lv, x, y) {
+  const k = key(x, y);
+  if (lv.grid[y]?.[x] !== 'O' || !(lv.pits[k]?.open ?? true)) return false;
+  const items = lv.floor[k];
+  if (!items || !items.length) return false;
+  delete lv.floor[k];
+  const below = G.levels[pitBelow(lv)];
+  if (below) for (const it of items) addFloorItem(below, x, y, it);
+  if (lv === L()) {
+    msg(items.length === 1 ? 'Předmět propadl jámou: ' + itemName(items[0]) + '.' : 'Předměty propadly jámou.');
+    sfx('drop');
+  }
+  G.dirty = true;
+  return true;
+}
+
+export function itemLanded(lv, x, y) {
+  if (x !== undefined) dropPitItems(lv, x, y);
+  refreshPlates(lv);
+}
 export function monsterMoved(lv) { refreshPlates(lv); }
 
 // animace dveří a jejich zavírání na někoho
@@ -189,7 +216,7 @@ export function checkPartyCell(fromTrap = false) {
   if (c === 'O' && (lv.pits[k]?.open ?? true)) {
     msg(fromTrap ? 'Podlaha se pod vámi propadla!' : 'Spadli jste do jámy!', 'bad');
     sfx('fall');
-    changeLevelFn(lv.index + 1, p.x, p.y, p.dir, true);
+    changeLevelFn(pitBelow(lv), p.x, p.y, p.dir, true);
     return;
   }
   const tele = lv.teleports[k];

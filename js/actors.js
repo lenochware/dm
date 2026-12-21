@@ -174,8 +174,11 @@ export class ActorView {
         e.x += dx * k; e.z += dz * k;
       }
       // lehké pohupování při chůzi, u létajících vznášení
-      const bob = d.z ? Math.sin(performance.now() / 300 + m.id) * 0.08 : (dist > 0.05 ? Math.abs(Math.sin(dist * 3)) * 0.05 : 0);
-      e.bb.x = e.x; e.bb.z = e.z; e.bb.y = (d.z || 0) * HEIGHT + bob;
+      // spící: přikrčený, jen pomalé dýchání
+      const t = performance.now();
+      const bob = m.asleep ? -0.06 * (d.size || 1) + Math.sin(t / 900 + m.id) * 0.012
+        : d.z ? Math.sin(t / 300 + m.id) * 0.08 : (dist > 0.05 ? Math.abs(Math.sin(dist * 3)) * 0.05 : 0);
+      e.bb.x = e.x; e.bb.z = e.z; e.bb.y = (m.asleep ? 0 : (d.z || 0) * HEIGHT) + bob;
       if (e.tex !== tex) { e.bb.setTexture(tex); e.tex = tex; }
       if (e.light) {
         // svítící stvoření se nestíní, jen mihotá
@@ -232,6 +235,13 @@ export class ActorView {
       if (!e) {
         if (ef.spr === 'hitnum') {
           e = { bb: this.billboard(X, 1.5, Z, numKey(this.scene, ef.text), 0.7, 0.35), rise: 0 };
+        } else if (ef.spr === 'poof') {
+          // zánik nepřítele: záblesk a roj jisker v místě, kde stál
+          const s = ef.size || 0.7, Y = ef.z * HEIGHT + s * 0.9;
+          const em = ef.fire ? this.view.fire : this.view.puff;
+          em.emitParticle(Math.round(45 * s), X, Y - s * 0.4, Z);
+          em.emitParticle(Math.round(30 * s), X, Y + s * 0.3, Z);
+          e = { light: this.world.addLight(X, Y, Z, 5, ef.fire ? 0xff8030 : 0xffe2b0, 1.6) };
         } else {
           const tex = sprKey(this.scene, ef.spr);
           if (!tex) continue;
@@ -244,13 +254,14 @@ export class ActorView {
         }
         this.fx.set(ef, e);
       }
-      if (ef.spr === 'hitnum') { e.rise += delta / 1000 * 0.5; e.bb.y = 1.5 + e.rise; }
+      if (!e.bb) { /* jen světlo */ }
+      else if (ef.spr === 'hitnum') { e.rise += delta / 1000 * 0.5; e.bb.y = 1.5 + e.rise; }
       else if (ef.spr === 'fog' || ef.spr === 'sporecloud') this.shade(e.bb);
       if (e.light) e.light.intensity *= Math.pow(0.02, delta / 1000);
     }
     for (const [ef, e] of this.fx) {
       if (seen.has(ef)) continue;
-      e.bb.destroy();
+      if (e.bb) e.bb.destroy();
       if (e.light) this.world.removeLight(e.light);
       this.fx.delete(ef);
     }

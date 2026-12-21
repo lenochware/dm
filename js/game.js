@@ -8,8 +8,8 @@ import { createHero, partySecond, alive, maxLoad, load, damageMember } from './p
 import { ITEMS, itemName } from './items.js';
 import { clickSlot, feedHeld, examineHeld, storeHeld, dropHeld } from './inventory.js';
 import { updateEffects, updateProjectiles, performAction, actionsFor, throwItem } from './combat.js';
-import { updateMonsters, monsterName } from './monsters.js';
-import { updateDoors, checkPartyCell, setChangeLevel, refreshPlates, animateDoorVisuals, animatePropVisuals, clickDecor, clickProp, setDoor, monsterMoved } from './mechanisms.js';
+import { updateMonsters, monsterName, makeNoise } from './monsters.js';
+import { updateDoors, checkPartyCell, setChangeLevel, refreshPlates, animateDoorVisuals, animatePropVisuals, clickDecor, clickProp, setDoor, monsterMoved, itemLanded } from './mechanisms.js';
 import { initAudio, sfx } from './audio.js';
 import { initSprites } from './sprites.js';
 import { saveGame, loadGame, hasSave } from './save.js';
@@ -21,7 +21,8 @@ import { Hud, markExplored } from './hud.js';
 // Pravé teď koliduje s gesty myši v prohlížeči (Foxy Gestures), proto prostřední.
 export const LOOK_BUTTON = 1;
 
-const LEVEL_FILES = ['data/levels/level1.json', 'data/levels/level2.json'];
+// test.json = testovací patro (schody dolů z první místnosti), pro ladění předmětů a mechanismů
+const LEVEL_FILES = ['data/levels/level1.json', 'data/levels/level2.json', 'data/levels/test.json'];
 // Pohyb kamery: nejvyšší rychlost (jednotky/s, 1 políčko = 2) a zrychlení, totéž pro otáčení
 // (rad/s). Další krok smí začít, když do cíle zbývá NEXT_STEP_DIST – to je víc, než je brzdná
 // dráha (v² / 2a ≈ 0,5), takže při držené klávese kamera vůbec nebrzdí a jde stálou rychlostí.
@@ -179,6 +180,8 @@ class DungeonScene extends Phaser.Scene {
     if (this.fall) return;
     if (!hasSave()) { msg('Žádná uložená hra není.'); return; }
     if (!loadGame()) { msg('Uloženou hru se nepodařilo nahrát.', 'bad'); return; }
+    // starší uložená hra nemusí mít patra přidaná později
+    for (let i = G.levels.length; i < levelSrc.length; i++) G.levels.push(buildLevel(levelSrc[i], i));
     this.hud.hideOverlay();
     this.hud.toggleInventory(false);
     this.hud.toggleHelp(false);
@@ -327,6 +330,12 @@ class DungeonScene extends Phaser.Scene {
           this.noclip = !this.noclip;
           msg('Procházení zdmi: ' + (this.noclip ? 'zapnuto' : 'vypnuto'));
           break;
+        case 'KeyG':
+          // debug: nesmrtelnost
+          if (!DEBUG) break;
+          G.god = !G.god;
+          msg('Nesmrtelnost: ' + (G.god ? 'zapnuta' : 'vypnuta'));
+          break;
         case 'KeyP':
           if (this.hud.isInventoryOpen() || this.hud.help.visible) break;
           this.paused = !this.paused; break;
@@ -407,7 +416,7 @@ class DungeonScene extends Phaser.Scene {
       const m = d.m;
       if (G.held) { this.throwHeld(); return; }
       if (m.x === p.x + DX[p.dir] && m.y === p.y + DY[p.dir]) this.heroAction(0);
-      else msg(monsterName(m) + '. ' + (Math.abs(m.x - p.x) + Math.abs(m.y - p.y) === 1 ? 'Otočte se k ní (Q/E).' : 'Je příliš daleko na úder.'));
+      else msg(monsterName(m) + (m.asleep ? ' (spí)' : '') + '. ' + (Math.abs(m.x - p.x) + Math.abs(m.y - p.y) === 1 ? 'Otočte se k ní (Q/E).' : 'Je příliš daleko na úder.'));
       return;
     }
     if (G.held) {
@@ -416,7 +425,7 @@ class DungeonScene extends Phaser.Scene {
       if (cell && reach(cell.x, cell.y) && isPassable(lv, cell.x, cell.y)) {
         addFloorItem(lv, cell.x, cell.y, G.held);
         msg('Položili jste: ' + itemName(G.held) + '.');
-        G.held = null; sfx('drop'); refreshPlates(lv);
+        G.held = null; sfx('drop'); itemLanded(lv, cell.x, cell.y);
       } else this.throwHeld();
       return;
     }
@@ -527,6 +536,7 @@ class DungeonScene extends Phaser.Scene {
     checkPartyCell();
     if (G.li !== before || this.fall) return; // jiné patro (pohled se už přestavěl) nebo pád
     const p = G.party;
+    makeNoise(p.x, p.y, 3, 0.35, true); // kroky můžou vzbudit spící potvory, které na hrdinu vidí
     if (cellX(p.x) !== this.cam.tx || cellZ(p.y) !== this.cam.tz || p.dir !== yawDir(this.cam.tyaw)) {
       // teleport v rámci patra
       this.snapCamera();

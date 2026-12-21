@@ -1,0 +1,537 @@
+{
+  "name": "Testovací patro",
+  "intro": "Testovací patro (jen pro ladění): všechny předměty, truhla, výklenky, páky, desky, jámy a teleport. Žádné potvory.",
+  "wallTex": "wall",
+  "floorTex": "floor",
+  "ceilTex": "ceiling",
+  "ambient": 0.1,
+  "lighting": {
+    "ambient": "#3e3a44",
+    "background": "#050407",
+    "fog": "#050407",
+    "fogNear": 8,
+    "fogFar": 30
+  },
+  "pitsTo": 0,
+  "map": [
+    "########################",
+    "##.........#.........T##",
+    "##.........#..........##",
+    "L>.........D..O.O.....##",
+    "##.........#..........##",
+    "##.........#..P.......##",
+    "##.........#..........##",
+    "#####D##########D#######",
+    "##.........#..........##",
+    "##.........#..........##",
+    "##.........D..........##",
+    "##.........#..........##",
+    "##.........#..........##",
+    "##.........#..........##",
+    "######S#################",
+    "#####...################",
+    "########################"
+  ],
+  "doors": [
+    {
+      "id": "dB",
+      "x": 11,
+      "y": 3,
+      "type": "wood",
+      "button": true
+    },
+    {
+      "id": "gC",
+      "x": 5,
+      "y": 7,
+      "type": "iron"
+    },
+    {
+      "id": "dP",
+      "x": 16,
+      "y": 7,
+      "type": "wood"
+    },
+    {
+      "id": "dK",
+      "x": 11,
+      "y": 10,
+      "type": "iron"
+    }
+  ],
+  "props": [
+    {
+      "x": 2,
+      "y": 1,
+      "type": "brazier"
+    },
+    {
+      "x": 10,
+      "y": 6,
+      "type": "brazier"
+    },
+    {
+      "x": 21,
+      "y": 6,
+      "type": "brazier"
+    },
+    {
+      "x": 10,
+      "y": 13,
+      "type": "brazier"
+    },
+    {
+      "x": 12,
+      "y": 13,
+      "type": "brazier"
+    },
+    {
+      "x": 6,
+      "y": 1,
+      "dir": 2,
+      "type": "table",
+      "items": [
+        "apple",
+        "bread",
+        "meat",
+        "mushroom",
+        "waterskin"
+      ]
+    },
+    {
+      "x": 8,
+      "y": 1,
+      "dir": 2,
+      "type": "chest",
+      "items": [
+        "potion_heal",
+        "potion_mana",
+        "potion_stam",
+        "flask",
+        {
+          "t": "scroll",
+          "extra": {
+            "text": "Testovací svitek.\nKdo ho čte, testuje svitky."
+          }
+        }
+      ]
+    },
+    {
+      "x": 17,
+      "y": 13,
+      "dir": 0,
+      "type": "altar",
+      "want": "gem",
+      "text": "Testovací oltář. Chce modrý drahokam.",
+      "actions": [
+        {
+          "do": "msg",
+          "text": "Drahokam zapadl do oltáře. Oltář funguje."
+        }
+      ]
+    }
+  ],
+  "decor": [
+    {
+      "x": 2,
+      "y": 2,
+      "dir": 3,
+      "type": "plaque",
+      "text": "Testovací patro. A: předměty, B: jámy a teleport, C: výklenky a klíč, D: oltář a tlačítko."
+    },
+    {
+      "x": 3,
+      "y": 1,
+      "dir": 0,
+      "type": "alcove",
+      "items": [
+        "potion_heal"
+      ]
+    },
+    {
+      "x": 7,
+      "y": 1,
+      "dir": 0,
+      "type": "sconce"
+    },
+    {
+      "x": 9,
+      "y": 1,
+      "dir": 0,
+      "type": "firebowl"
+    },
+    {
+      "x": 4,
+      "y": 6,
+      "dir": 2,
+      "type": "lever",
+      "actions": [
+        {
+          "do": "toggle",
+          "target": "gC"
+        }
+      ]
+    },
+    {
+      "x": 10,
+      "y": 2,
+      "dir": 1,
+      "type": "button",
+      "actions": [
+        {
+          "do": "toggle",
+          "target": "dB"
+        }
+      ]
+    },
+    {
+      "x": 13,
+      "y": 1,
+      "dir": 0,
+      "type": "plaque",
+      "text": "Bližší jáma je otevřená, vzdálenější ovládá páka. Obě vedou do sklepení. Deska otevírá dveře na jih, dokud na ní něco leží."
+    },
+    {
+      "x": 16,
+      "y": 1,
+      "dir": 0,
+      "type": "lever",
+      "actions": [
+        {
+          "do": "toggle",
+          "target": "p2"
+        }
+      ]
+    },
+    {
+      "x": 21,
+      "y": 3,
+      "dir": 1,
+      "type": "fountain"
+    },
+    {
+      "x": 3,
+      "y": 8,
+      "dir": 0,
+      "type": "plaque",
+      "text": "Vložte drahokam do spodního výklenku – otevře se skrytá komora."
+    },
+    {
+      "x": 8,
+      "y": 8,
+      "dir": 0,
+      "type": "firebowl"
+    },
+    {
+      "x": 10,
+      "y": 9,
+      "dir": 1,
+      "type": "keyhole",
+      "key": "key_iron",
+      "actions": [
+        {
+          "do": "open",
+          "target": "dK"
+        }
+      ]
+    },
+    {
+      "x": 2,
+      "y": 10,
+      "dir": 3,
+      "type": "alcove",
+      "items": [
+        "gem",
+        "potion_mana"
+      ]
+    },
+    {
+      "x": 2,
+      "y": 12,
+      "dir": 3,
+      "type": "alcove",
+      "want": "gem",
+      "actions": [
+        {
+          "do": "open",
+          "target": "sS"
+        },
+        {
+          "do": "msg",
+          "text": "Kámen v jižní stěně se odsunul."
+        }
+      ]
+    },
+    {
+      "x": 4,
+      "y": 13,
+      "dir": 2,
+      "type": "shrine",
+      "uses": 3
+    },
+    {
+      "x": 8,
+      "y": 13,
+      "dir": 2,
+      "type": "crack",
+      "text": "Testovací trhlina ve zdi."
+    },
+    {
+      "x": 12,
+      "y": 8,
+      "dir": 0,
+      "type": "sconce"
+    },
+    {
+      "x": 19,
+      "y": 8,
+      "dir": 0,
+      "type": "firebowl"
+    },
+    {
+      "x": 21,
+      "y": 10,
+      "dir": 1,
+      "type": "plaque",
+      "text": "Tlačítko vedle vytvoří jablko."
+    },
+    {
+      "x": 21,
+      "y": 12,
+      "dir": 1,
+      "type": "button",
+      "actions": [
+        {
+          "do": "item",
+          "x": 20,
+          "y": 12,
+          "t": "apple"
+        },
+        {
+          "do": "msg",
+          "text": "Odněkud vypadlo jablko."
+        }
+      ]
+    }
+  ],
+  "plates": [
+    {
+      "id": "pP",
+      "x": 14,
+      "y": 5,
+      "by": "any",
+      "onEnter": [
+        {
+          "do": "open",
+          "target": "dP"
+        }
+      ],
+      "onLeave": [
+        {
+          "do": "close",
+          "target": "dP"
+        }
+      ]
+    }
+  ],
+  "pits": [
+    {
+      "id": "p1",
+      "x": 14,
+      "y": 3,
+      "open": true
+    },
+    {
+      "id": "p2",
+      "x": 16,
+      "y": 3,
+      "open": false
+    }
+  ],
+  "teleports": [
+    {
+      "id": "tT",
+      "x": 21,
+      "y": 1,
+      "to": {
+        "x": 12,
+        "y": 6,
+        "dir": 1,
+        "msg": "Teleport funguje."
+      }
+    }
+  ],
+  "secrets": [
+    {
+      "id": "sS",
+      "x": 6,
+      "y": 14
+    }
+  ],
+  "stairs": [
+    {
+      "x": 1,
+      "y": 3,
+      "dir": 3,
+      "to": {
+        "level": 0,
+        "x": 4,
+        "y": 4,
+        "dir": 0
+      }
+    }
+  ],
+  "zones": [
+    {
+      "x": 6,
+      "y": 15,
+      "text": "Skrytá komora funguje."
+    }
+  ],
+  "items": [
+    {
+      "x": 4,
+      "y": 5,
+      "t": "dagger"
+    },
+    {
+      "x": 4,
+      "y": 5,
+      "t": "sword"
+    },
+    {
+      "x": 5,
+      "y": 5,
+      "t": "axe"
+    },
+    {
+      "x": 5,
+      "y": 5,
+      "t": "mace"
+    },
+    {
+      "x": 6,
+      "y": 5,
+      "t": "staff"
+    },
+    {
+      "x": 6,
+      "y": 5,
+      "t": "wand"
+    },
+    {
+      "x": 7,
+      "y": 5,
+      "t": "runestaff"
+    },
+    {
+      "x": 7,
+      "y": 5,
+      "t": "bow"
+    },
+    {
+      "x": 8,
+      "y": 5,
+      "t": "arrow",
+      "extra": {
+        "count": 10
+      }
+    },
+    {
+      "x": 8,
+      "y": 5,
+      "t": "rock"
+    },
+    {
+      "x": 9,
+      "y": 5,
+      "t": "rock"
+    },
+    {
+      "x": 9,
+      "y": 5,
+      "t": "torch"
+    },
+    {
+      "x": 4,
+      "y": 6,
+      "t": "shield"
+    },
+    {
+      "x": 4,
+      "y": 6,
+      "t": "helm"
+    },
+    {
+      "x": 6,
+      "y": 6,
+      "t": "hood"
+    },
+    {
+      "x": 6,
+      "y": 6,
+      "t": "vest"
+    },
+    {
+      "x": 7,
+      "y": 6,
+      "t": "mail"
+    },
+    {
+      "x": 7,
+      "y": 6,
+      "t": "robe"
+    },
+    {
+      "x": 8,
+      "y": 6,
+      "t": "greaves"
+    },
+    {
+      "x": 8,
+      "y": 6,
+      "t": "trousers"
+    },
+    {
+      "x": 9,
+      "y": 6,
+      "t": "boots"
+    },
+    {
+      "x": 9,
+      "y": 6,
+      "t": "amulet"
+    },
+    {
+      "x": 9,
+      "y": 2,
+      "t": "key_bronze"
+    },
+    {
+      "x": 9,
+      "y": 2,
+      "t": "key_iron"
+    },
+    {
+      "x": 9,
+      "y": 3,
+      "t": "key_gold"
+    },
+    {
+      "x": 9,
+      "y": 3,
+      "t": "gem"
+    },
+    {
+      "x": 9,
+      "y": 4,
+      "t": "crystal"
+    },
+    {
+      "x": 6,
+      "y": 15,
+      "t": "bones"
+    }
+  ],
+  "monsters": []
+}

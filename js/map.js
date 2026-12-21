@@ -21,6 +21,7 @@ export function buildLevel(src, index) {
     floorTex: src.floorTex || 'floor',
     ceilTex: src.ceilTex || 'ceiling',
     ambient: src.ambient ?? 0.08,
+    pitsTo: src.pitsTo,
     lighting: src.lighting || {},   // osvětlení 3D pohledu (ambient, mlha, barva pozadí)
     h: src.map.length,
     w: Math.max(...src.map.map((r) => r.length)),
