@@ -97,6 +97,16 @@ export class DungeonView {
       if (dec.type === 'alcove') (alcoves[key(dec.wx, dec.wy)] ||= []).push(dec);
     }
 
+    // jámy patra nad námi (to, jehož jámy vedou sem) = díry ve stropě; true = otevřená
+    const holes = {};
+    for (const up of G.levels || []) {
+      if (!up || up === lv || (up.pitsTo ?? up.index + 1) !== lv.index) continue;
+      for (let y = 0; y < up.h; y++) {
+        for (let x = 0; x < up.w; x++) {
+          if (up.grid[y][x] === 'O') holes[key(x, y)] = up.pits[key(x, y)]?.open ?? true;
+        }
+      }
+    }
     for (let y = 0; y < lv.h; y++) {
       for (let x = 0; x < lv.w; x++) {
         const c = charAt(lv, x, y);
@@ -119,6 +129,7 @@ export class DungeonView {
         else tag(w.addPlane(X, 0, Z, SIZE, SIZE, floorTex), { kind: 'floor', x, y });
         // strop
         if (c === '<') this.stairs(x, y, false);
+        else if (holes[key(x, y)] !== undefined) this.ceilingHole(x, y, holes[key(x, y)]);
         else w.addPlane(X, HEIGHT, Z, SIZE, SIZE, ceilTex).setRotation(Math.PI, 0, 0);
 
         if (c === 'P') {
@@ -191,6 +202,15 @@ export class DungeonView {
     tag(w.addPlane(X, -HEIGHT, Z, SIZE, SIZE, this.lv.floorTex || 'floor').setTint(0x202020), data);
     const lid = tag(w.addPlane(X, 0, Z, SIZE, SIZE, 'ceiling').setTint(0x8a7a6a), data);
     this.pits.push({ p: pit, lid });
+  }
+
+  // díra ve stropě pod jámou z patra nad námi: krátká šachta, nahoře tma, nebo víko zavřené jámy
+  ceilingHole(x, y, open) {
+    const w = this.world, X = cellX(x), Z = cellZ(y);
+    const tex = this.wallTex(x, y);
+    for (let d = 0; d < 4; d++) this.innerWall(X, Z, d, HEIGHT, HEIGHT * 2, tex, 0x707070);
+    w.addPlane(X, HEIGHT * 2, Z, SIZE, SIZE, open ? (this.lv.floorTex || 'floor') : 'ceiling')
+      .setRotation(Math.PI, 0, 0).setTint(open ? 0x0a0a0a : 0x5a4a3a);
   }
 
   // schody: dolů do šachty v podlaze, nahoru do šachty ve stropě; stupně vedou od vstupu

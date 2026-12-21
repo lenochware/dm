@@ -112,9 +112,16 @@ export function monsterAt(L, x, y) {
 }
 
 export function floorItems(L, x, y) { return L.floor[key(x, y)] || []; }
+export const FLOOR_SPOTS = 9; // počet míst pro předměty v jednom políčku (viz SPOTS v actors.js)
 export function addFloorItem(L, x, y, it) {
   const k = key(x, y);
-  (L.floor[k] || (L.floor[k] = [])).push(it);
+  const arr = L.floor[k] || (L.floor[k] = []);
+  // první volné místo; ostatní předměty zůstanou, kde leží
+  const used = new Set(arr.map((o) => o.spot));
+  let s = 0;
+  while (used.has(s) && s < FLOOR_SPOTS) s++;
+  it.spot = s < FLOOR_SPOTS ? s : arr.length % FLOOR_SPOTS;
+  arr.push(it);
 }
 export function takeFloorItem(L, x, y) {
   const arr = L.floor[key(x, y)];

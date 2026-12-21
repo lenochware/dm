@@ -6,13 +6,19 @@ import { DX, DY } from './util.js';
 import { drawIcon, iconKey } from './items.js';
 import { MONSTERS } from './monsters.js';
 import { SPR } from './sprites.js';
-import { SIZE, HEIGHT, cellX, cellZ, ALCOVE_SILL, ALCOVE_D } from './dungeon.js';
+import { SIZE, HEIGHT, EYE, cellX, cellZ, ALCOVE_SILL, ALCOVE_D } from './dungeon.js';
 
 // rozmístění předmětů v rámci políčka (v jednotkách světa od středu)
 const SPOTS = [[-0.4, -0.35], [0.4, 0.35], [-0.35, 0.42], [0.42, -0.38], [0, 0], [-0.55, 0.05], [0.55, -0.05], [0.05, 0.55], [-0.05, -0.55]];
 // výška horní desky nábytku, na které leží předměty (zavřená truhla je skrývá)
 const PROP_TOP = { table: 0.9, altar: 1.12, chest: 0.42 };
 const ITEM_SIZE = 0.42;
+
+// poloha předmětu ležícího na zemi (střed obrázku na podlaze) ve světových souřadnicích
+export function floorItemPos(cx, cy, it, i = 0) {
+  const [ox, oz] = SPOTS[(it.spot ?? i) % SPOTS.length];
+  return { x: cellX(cx) + ox, z: cellZ(cy) + oz };
+}
 // střely: velikost obrázku a světlo, které nesou
 const PROJ_LOOK = {
   fireball: { size: 0.6, light: [0xff7a28, 2.6, 6] },
@@ -109,7 +115,7 @@ export class ActorView {
         y = PROP_TOP[prop.type] ?? 0;
       }
       list.forEach((it, i) => {
-        const [ox, oz] = SPOTS[i % SPOTS.length];
+        const [ox, oz] = SPOTS[(it.spot ?? i) % SPOTS.length];
         const s = prop ? 0.45 : 1; // na nábytku blíž u sebe
         out.push({ it, x: cellX(cx) + ox * s, y, z: cellZ(cy) + oz * s,
           data: prop ? { kind: 'prop', prop, item: it } : { kind: 'items', x: cx, y: cy, item: it } });
@@ -204,10 +210,17 @@ export class ActorView {
       const tex = pr.kind === 'item' ? iconTexKey(this.scene, pr.item) : sprKey(this.scene, PROJ_SPR[pr.kind]);
       // poloha mezi minulým a současným tickem
       const fx = pr.px + (pr.x - pr.px) * alpha, fy = pr.py + (pr.y - pr.py) * alpha;
-      const X = fx * SIZE, Z = fy * SIZE, Y = 1.15 - look.size / 2;
+      const X = fx * SIZE, Z = fy * SIZE;
       let e = this.projs.get(pr);
+      // hrdina hází a střílí z výšky ruky (kousek pod očima), hozený předmět cestou klesá
+      let mid = 1.15;
+      if (pr.owner !== 'monster') {
+        const flown = e ? Math.hypot(X - e.sx, Z - e.sz) / SIZE : 0;
+        mid = EYE + 0.15 - (pr.kind === 'item' ? Math.min(0.5, 0.015 * flown * flown) : 0);
+      }
+      const Y = mid - look.size / 2;
       if (!e) {
-        e = { bb: this.billboard(X, Y, Z, tex, look.size, look.size), tex };
+        e = { bb: this.billboard(X, Y, Z, tex, look.size, look.size), tex, sx: X, sz: Z };
         if (look.light) e.light = this.world.addLight(X, Y + look.size / 2, Z, look.light[2], look.light[0], look.light[1]);
         this.projs.set(pr, e);
       }

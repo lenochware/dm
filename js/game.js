@@ -14,7 +14,7 @@ import { initAudio, sfx } from './audio.js';
 import { initSprites } from './sprites.js';
 import { saveGame, loadGame, hasSave } from './save.js';
 import { DungeonView, SIZE, EYE, cellX, cellZ, dirYaw } from './dungeon.js';
-import { ActorView } from './actors.js';
+import { ActorView, floorItemPos } from './actors.js';
 import { Hud, markExplored } from './hud.js';
 
 // Tlačítko myši pro rozhlížení: 0 levé, 1 prostřední, 2 pravé.
@@ -174,6 +174,17 @@ class DungeonScene extends Phaser.Scene {
     if (!G.started || G.over || G.won || this.fall || this.hud.isOverlay()) return;
     if (saveGame()) msg('Hra uložena. (L – nahrát)', 'good');
     else msg('Hru se nepodařilo uložit.', 'bad');
+  }
+
+  // dosáhne hrdina na předmět ležící na zemi? Rozhoduje skutečná vzdálenost od středu jeho políčka
+  // (i předmět v rohu sousedního políčka vedle toho před ním), ne jen „políčko před hrdinou“.
+  reachItem(lv, x, y, it) {
+    const p = G.party, dx = x - p.x, dy = y - p.y;
+    if (Math.abs(dx) > 1 || Math.abs(dy) > 1) return false;
+    // přes roh zdi se nesahá
+    if (dx && dy && !isPassable(lv, p.x + dx, p.y) && !isPassable(lv, p.x, p.y + dy)) return false;
+    const pos = floorItemPos(x, y, it, Math.max(0, floorItems(lv, x, y).indexOf(it)));
+    return Math.hypot(pos.x - cellX(p.x), pos.z - cellZ(p.y)) <= SIZE * 1.3;
   }
 
   loadSaved() {
@@ -430,7 +441,7 @@ class DungeonScene extends Phaser.Scene {
       return;
     }
     if (d?.kind === 'items') {
-      if (!reach(d.x, d.y)) return far();
+      if (!this.reachItem(lv, d.x, d.y, d.item)) return far();
       // vezme se právě ten předmět, na který hráč kliknul
       const list = floorItems(lv, d.x, d.y);
       const i = list.indexOf(d.item);
